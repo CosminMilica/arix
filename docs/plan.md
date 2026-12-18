@@ -33,4 +33,6 @@ agree, then the required check moves to arix and the old workflows are deleted i
 - P2: done. `pipeline.yml` checks out arix at `job.workflow_sha` (the reusable workflow's own commit) and builds
   it with the action. Rust and Python defaults and custom jobs (needs, matrix, artifacts, summary) from P4 are
   in as well.
+- P3: done. Images build per platform on native runners, are pushed by digest, then merged, gated by
+  trivy, given SBOMs, signed and attested before their tags. The plan job computes the release version.
 - Limits: at most 256 jobs per stage matrix; four fixed stages, enough for ariguard's graph.

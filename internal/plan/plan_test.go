@@ -90,7 +90,7 @@ func ids(p *Plan) []string {
 
 func TestBuildAll(t *testing.T) {
 	root, cfg := fixture(t)
-	p, err := Build(root, cfg, nil)
+	p, err := Build(root, cfg, nil, Options{Publish: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,12 +163,12 @@ func TestSelect(t *testing.T) {
 		"workflows run everything":  {[]string{".github/workflows/ci.yml"}, nil},
 		"outside every unit":        {[]string{"README.md"}, []string{"docs"}},
 	}
-	all, err := Build(root, cfg, nil)
+	all, err := Build(root, cfg, nil, Options{Publish: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for name, c := range cases {
-		p, err := Build(root, cfg, c.changed)
+		p, err := Build(root, cfg, c.changed, Options{Publish: true})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -184,7 +184,7 @@ func TestSelect(t *testing.T) {
 
 func TestStagesAndRoundTrip(t *testing.T) {
 	root, cfg := fixture(t)
-	p, err := Build(root, cfg, nil)
+	p, err := Build(root, cfg, nil, Options{Publish: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,7 +230,7 @@ func TestBuildErrors(t *testing.T) {
 	} {
 		cfg, err := config.Parse([]byte(doc))
 		if err == nil {
-			_, err = Build(root, cfg, nil)
+			_, err = Build(root, cfg, nil, Options{Publish: true})
 		}
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: %v, want %q", doc, err, want)

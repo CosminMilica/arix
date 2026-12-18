@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/CosminMilica/arix/internal/config"
 	"github.com/CosminMilica/arix/internal/plan"
 	"github.com/CosminMilica/arix/internal/runner"
 )
@@ -42,7 +41,7 @@ func Table(p *plan.Plan, results map[string]*runner.Result) (string, bool) {
 		fmt.Fprintf(&b, "%d of the jobs ran: the ones whose files changed.\n\n", len(p.Jobs))
 	}
 	b.WriteString("| Stage | Job | Result | Time | Failed steps |\n|---|---|---|---|---|\n")
-	for _, stage := range config.Stages {
+	for _, stage := range plan.Stages {
 		for _, j := range p.Jobs {
 			if j.Stage != stage {
 				continue

@@ -29,7 +29,10 @@ const (
 	DefaultMaxHeader = 100
 	DefaultRunner    = "ubuntu-latest"
 	DefaultTimeout   = 15
+	ImageTimeout     = 30
 )
+
+var DefaultPlatforms = []string{"linux/amd64", "linux/arm64"}
 
 type Config struct {
 	Version  int                `yaml:"version"`
@@ -40,6 +43,8 @@ type Config struct {
 	Jobs     map[string]Job     `yaml:"jobs"`
 	Services map[string]Service `yaml:"services"`
 	Gate     Gate               `yaml:"gate"`
+	Publish  Publish            `yaml:"publish"`
+	Images   map[string]Image   `yaml:"images"`
 }
 
 type Commits struct {
@@ -122,6 +127,25 @@ type Gate struct {
 	Summary string `yaml:"summary"`
 }
 
+// Publish is how images are published: the registry, the platforms and the tags they get.
+type Publish struct {
+	Registry    string   `yaml:"registry"`
+	Platforms   []string `yaml:"platforms"`
+	Tags        []string `yaml:"tags"`
+	ReleaseTags []string `yaml:"release_tags"`
+	ReleaseOnly bool     `yaml:"release_only"`
+}
+
+type Image struct {
+	ForEach  string            `yaml:"for_each"`
+	Context  string            `yaml:"context"`
+	File     string            `yaml:"file"`
+	Contexts map[string]string `yaml:"contexts"`
+	Args     map[string]string `yaml:"args"`
+	Needs    []string          `yaml:"needs"`
+	Timeout  int               `yaml:"timeout"`
+}
+
 // Load reads <dir>/arix.yaml; a repository without one gets the defaults.
 func Load(dir string) (*Config, error) {
 	data, err := os.ReadFile(filepath.Join(dir, FileName))
@@ -170,6 +194,9 @@ func (c *Config) applyDefaults() {
 	if c.Commits.MaxHeader == 0 {
 		c.Commits.MaxHeader = DefaultMaxHeader
 	}
+	if len(c.Publish.Platforms) == 0 {
+		c.Publish.Platforms = slices.Clone(DefaultPlatforms)
+	}
 	for name, j := range c.Jobs {
 		if j.Stage == "" {
 			j.Stage = "verify"
@@ -182,8 +209,11 @@ func (c *Config) applyDefaults() {
 }
 
 var (
-	typeName = regexp.MustCompile(`^[a-z]+$`)
-	idName   = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+	typeName  = regexp.MustCompile(`^[a-z]+$`)
+	idName    = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+	imageName = regexp.MustCompile(`^[a-z0-9]+([._/-][a-z0-9]+)*$`)
+	tagName   = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
+	registry  = regexp.MustCompile(`^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9]+([._-][a-z0-9]+)*)*$`)
 )
 
 func StageIndex(stage string) int {
@@ -263,6 +293,7 @@ func (c *Config) validate() error {
 		}
 		errs = append(errs, c.checkServices(where, j.Services)...)
 	}
+	errs = append(errs, c.validateImages()...)
 	for name, s := range c.Services {
 		if !idName.MatchString(name) {
 			add("services.%s: the name must be lowercase letters, digits and dashes", name)
@@ -272,6 +303,52 @@ func (c *Config) validate() error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func (c *Config) validateImages() []error {
+	var errs []error
+	add := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
+	p := c.Publish
+	if p.Registry != "" && !registry.MatchString(p.Registry) {
+		add("publish.registry: %q is not a lowercase registry/namespace", p.Registry)
+	}
+	for _, pl := range p.Platforms {
+		if !slices.Contains(DefaultPlatforms, pl) {
+			add("publish.platforms: %q is not one of %s", pl, strings.Join(DefaultPlatforms, ", "))
+		}
+	}
+	for _, t := range slices.Concat(p.Tags, p.ReleaseTags) {
+		if !tagName.MatchString(t) {
+			add("publish: %q is not a valid image tag", t)
+		}
+	}
+	for name, img := range c.Images {
+		where := "images." + name
+		if !imageName.MatchString(strings.ReplaceAll(name, "{name}", "x")) {
+			add("%s: the name must be a lowercase image name", where)
+		}
+		if strings.Contains(name, "{") && img.ForEach == "" {
+			add("%s: {name} needs for_each", where)
+		}
+		if img.ForEach != "" {
+			if _, err := path.Match(img.ForEach, ""); err != nil {
+				add("%s.for_each: %w", where, err)
+			}
+		}
+		if img.Timeout < 0 {
+			add("%s.timeout: must be positive minutes", where)
+		}
+		for _, n := range img.Needs {
+			dep, ok := c.Jobs[n]
+			switch {
+			case !ok:
+				add("%s.needs: no job %q", where, n)
+			case dep.Stage == "publish":
+				add("%s.needs: %s runs in stage publish, as the images do", where, n)
+			}
+		}
+	}
+	return errs
 }
 
 func (c *Config) checkServices(where string, names []string) []error {
