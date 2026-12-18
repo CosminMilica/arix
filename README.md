@@ -44,6 +44,8 @@ jobs:
   tag makes the run a release of the next version; the `version` input forces one, `release: false` turns
   releases off. With `publish.environment`, the release waits there once for approval before it
   publishes anything. Jobs see the version in `$ARIX_VERSION`, empty when the run releases nothing.
+- **Security**: a `security` job runs in every pipeline, one step per scanner, and fails on a finding at
+  `security.severity` (default high) or worse. See [Security](#security).
 - **Gate**: the last job puts every job's result in one table and fails unless every planned job passed.
   Make `arix / Gate` the required check.
 - **Caches**: Go, Node and Rust dependencies through their setup actions, the pinned tools per set of
@@ -134,6 +136,14 @@ jobs:
     history: true               # check out the whole history, not the last commit
     run: make ci-helm-install
 
+security:                   # on by default; security: false turns the job off
+  severity: high            # the lowest that fails: low | medium | high | critical; image scans too
+  ignore: [testdata, "deploy/lab/**"]   # paths whose findings are left out
+  scanners:                 # each one true (default), false, or its settings
+    workflows: false
+    config: { severity: critical }
+    go: { fail: false, args: ["-exclude=G115"] }   # fail: false reports without failing
+
 gate:
   summary: testdata/scripts/verifier-table.sh bin/verifier/*.json   # output added to the gate table
 
@@ -165,16 +175,16 @@ charts:
 Quote a value with `{placeholder}` inside a YAML flow list: `artifacts: ["out/{arch}.txt"]`.
 [docs/examples/ariguard.yaml](docs/examples/ariguard.yaml) is a whole repository's CI as jobs.
 
-Tools in `tools.lock`: bpf-linker, buf, cargo-deny, cosign, gitleaks, golangci-lint, helm, kind, kubeconform,
-kubectl, ruff, shellcheck, syft, tofu, trivy, vimto (linux only).
+Tools in `tools.lock`: bpf-linker, buf, cargo-deny, cosign, gitleaks, golangci-lint, gosec, helm, kind,
+kubeconform, kubectl, ruff, shellcheck, syft, tofu, trivy, vimto (linux only), zizmor.
 
 Images are published only from runs that are not pull requests:
 
 1. **publish**: each platform is built on its own runner (`ubuntu-latest`, `ubuntu-24.04-arm`), without
    emulation, and pushed by digest, with no tag.
 2. **images**: the platforms are merged into one image tagged `sha-<short>`. trivy fails it on a fixable
-   critical vulnerability; syft writes an SBOM per platform; cosign signs it and attests each SBOM; GitHub
-   attests its build provenance. Only then it gets its other tags, each checked to point at that digest.
+   vulnerability at `security.severity` or worse; syft writes an SBOM per platform; cosign signs it and
+   attests each SBOM; GitHub attests its build provenance. Only then it gets its other tags, each checked to point at that digest.
 
 ```sh
 cosign verify ghcr.io/cosminmilica/shop-api:1.4.2 \
@@ -198,6 +208,29 @@ uv workspace belong to the workspace's unit. The default steps of a unit:
 | Rust | | `cargo fmt --check`, clippy `-D warnings` | `cargo build --locked` | `cargo test --locked` | cargo-deny, with `deny.toml` |
 | Python | `uv sync`, or a venv with the project | ruff check + format | | pytest | pip-audit |
 
+## Security
+
+The `security` job runs every scanner that has something to scan, each at a pinned version, and turns
+their SARIF into one table:
+
+| Scanner | Tool | Scans | Its own ignore file |
+|---|---|---|---|
+| `secrets` | gitleaks | the pull request's commits; the whole history elsewhere | `.gitleaksignore`, `.gitleaks.toml` |
+| `config` | trivy config | Dockerfiles, Kubernetes, Helm, Terraform/OpenTofu | `.trivyignore` |
+| `workflows` | zizmor, offline | `.github/` workflows and actions | `# zizmor: ignore[rule]`, `zizmor.yml` |
+| `go` | gosec | every Go unit | `#nosec G123` |
+| `python` | bandit | every Python unit | `# nosec B123` |
+
+- A finding at `security.severity` or worse fails its step; every scanner still runs. A secret is always
+  critical.
+- Turn a scanner off, give it its own severity, make it report only (`fail: false`) or pass it arguments
+  (`args`) under `security.scanners`; `security.ignore` leaves paths out of every scanner.
+- The findings are printed, those that fail are marked on the pull request's lines, and the SARIF files
+  are the job's artifact.
+- Dependency vulnerabilities are each unit's `audit` step: govulncheck, npm audit, pip-audit, cargo-deny.
+- Adding a scanner is a row in [internal/security/scanners.go](internal/security/scanners.go), its name in
+  `config.Scanners` and its tool in `tools.lock`.
+
 ## Commands
 
 | Command | Does |
@@ -209,6 +242,8 @@ uv workspace belong to the workspace's unit. The default steps of a unit:
 | `arix image build <name> <platform>` | builds one platform of an image and pushes it by digest |
 | `arix image publish <name>` | merges its platforms, trivy gate, SBOMs, cosign signature and SBOM attestations |
 | `arix image tag <name>` | adds the image's other tags to the published digest |
+| `arix security scan <scanner>` | runs one scanner of the security job and fails at `security.severity` |
+| `arix security summary <scanner>...` | the table of the scanners' results |
 | `arix chart publish <name>` | packages, pushes and signs a chart at the release version |
 | `arix release assets` | the release's files, `checksums.txt` and its cosign signature |
 | `arix release publish` | tags and publishes the plan's release with those files |

@@ -47,6 +47,7 @@ type Config struct {
 	Publish  Publish            `yaml:"publish"`
 	Images   map[string]Image   `yaml:"images"`
 	Charts   map[string]Chart   `yaml:"charts"`
+	Security Security           `yaml:"security"`
 }
 
 type Commits struct {
@@ -256,6 +257,7 @@ func (c *Config) applyDefaults() {
 	if len(c.Publish.Platforms) == 0 {
 		c.Publish.Platforms = slices.Clone(DefaultPlatforms)
 	}
+	c.Security.applyDefaults()
 	for name, j := range c.Jobs {
 		if j.Stage == "" {
 			j.Stage = "verify"
@@ -353,6 +355,7 @@ func (c *Config) validate() error {
 		errs = append(errs, c.checkServices(where, j.Services)...)
 	}
 	errs = append(errs, c.validateImages()...)
+	errs = append(errs, c.Security.validate()...)
 	for name, s := range c.Services {
 		if !idName.MatchString(name) {
 			add("services.%s: the name must be lowercase letters, digits and dashes", name)

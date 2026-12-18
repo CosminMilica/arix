@@ -68,6 +68,8 @@ type Image struct {
 	Platforms []string          `json:"platforms"`
 	// Tags: the first is pushed with the merged image, the rest only once it is scanned, signed and attested.
 	Tags []string `json:"tags"`
+	// Severity is the lowest severity of a fixable vulnerability that stops the image.
+	Severity string `json:"severity"`
 }
 
 func (i *Image) Slug() string { return project.Slug(i.Name) }
@@ -227,6 +229,7 @@ func buildImages(p *Plan, cfg *config.Config, units []project.Unit, repo string,
 				Labels:    labels,
 				Platforms: pub.Platforms,
 				Tags:      dedupe(tags),
+				Severity:  cfg.Security.Severity,
 			}
 			img.Repo = reg + "/" + img.Name
 			p.Images = append(p.Images, img)

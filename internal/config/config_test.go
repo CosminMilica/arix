@@ -18,6 +18,36 @@ func TestParseDefaults(t *testing.T) {
 	}
 }
 
+func TestSecurity(t *testing.T) {
+	cfg, err := Parse([]byte("version: 1\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := cfg.Security; s.Off || s.Severity != "high" || s.Scanner("go").Off || !s.Scanner("go").Fails() {
+		t.Fatalf("defaults: %+v", s)
+	}
+	cfg, err = Parse([]byte(`version: 1
+security:
+  severity: medium
+  scanners:
+    workflows: false
+    go: {severity: critical, fail: false, args: [-exclude=G115]}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := cfg.Security
+	if s.Scanner("config").Severity != "medium" || !s.Scanner("workflows").Off || s.Scanner("secrets").Off {
+		t.Errorf("scanners: %+v", s)
+	}
+	if g := s.Scanner("go"); g.Severity != "critical" || g.Fails() || !slices.Equal(g.Args, []string{"-exclude=G115"}) {
+		t.Errorf("go: %+v", g)
+	}
+	if cfg, err := Parse([]byte("version: 1\nsecurity: false\n")); err != nil || !cfg.Security.Off {
+		t.Errorf("security: false: %+v, %v", cfg, err)
+	}
+}
+
 func TestParseErrors(t *testing.T) {
 	cases := map[string]string{
 		"version: 2\n":             "version",
@@ -44,6 +74,12 @@ func TestParseErrors(t *testing.T) {
 		"version: 1\nimages:\n  shop-{name}: {}\n":                                          "needs for_each",
 		"version: 1\nimages:\n  shop: {needs: [nope]}\n":                                    "no job",
 		"version: 1\njobs:\n  p: {stage: publish, run: x}\nimages:\n  shop: {needs: [p]}\n": "stage publish",
+		"version: 1\nsecurity: {severity: urgent}\n":                                        "security.severity",
+		"version: 1\nsecurity: {ignore: [/x]}\n":                                            "security.ignore",
+		"version: 1\nsecurity: {scanners: {sast: true}}\n":                                  "no scanner",
+		"version: 1\nsecurity: {scanners: {go: {severity: x}}}\n":                           "scanners.go.severity",
+		"version: 1\nsecurity: {scanners: {go: {fails: false}}}\n":                          "fails",
+		"version: 1\nsecurity: on\n":                                                        "true, false or a map",
 	}
 	for doc, want := range cases {
 		_, err := Parse([]byte(doc))

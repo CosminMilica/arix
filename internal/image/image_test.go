@@ -68,6 +68,7 @@ func testImage() *plan.Image {
 		Labels:    map[string]string{"org.opencontainers.image.revision": "abc"},
 		Platforms: []string{"linux/amd64", "linux/arm64"},
 		Tags:      []string{"sha-abc1234", "edge", "1.2.0"},
+		Severity:  "high",
 	}
 }
 
@@ -122,8 +123,8 @@ func TestPublishAndTag(t *testing.T) {
 	want := []string{
 		"docker buildx imagetools create --tag ghcr.io/o/shop-api:sha-abc1234 --annotation index:org.opencontainers.image.revision=abc ghcr.io/o/shop-api@sha256:amd64 ghcr.io/o/shop-api@sha256:arm64",
 		"docker buildx imagetools inspect ghcr.io/o/shop-api:sha-abc1234 --format {{.Manifest.Digest}}",
-		"trivy image --quiet --image-src remote --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 3 --platform linux/amd64 ghcr.io/o/shop-api@sha256:index",
-		"trivy image --quiet --image-src remote --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 3 --platform linux/arm64 ghcr.io/o/shop-api@sha256:index",
+		"trivy image --quiet --image-src remote --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 3 --platform linux/amd64 ghcr.io/o/shop-api@sha256:index",
+		"trivy image --quiet --image-src remote --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 3 --platform linux/arm64 ghcr.io/o/shop-api@sha256:index",
 		"syft scan --quiet --platform linux/amd64 -o spdx-json=" + tl.path(img.SBOMFile("linux/amd64")) + " registry:ghcr.io/o/shop-api@sha256:index",
 		"syft scan --quiet --platform linux/arm64 -o spdx-json=" + tl.path(img.SBOMFile("linux/arm64")) + " registry:ghcr.io/o/shop-api@sha256:index",
 		"cosign sign --yes --recursive ghcr.io/o/shop-api@sha256:index",

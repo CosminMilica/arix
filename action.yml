@@ -15,11 +15,21 @@ outputs:
 runs:
   using: composite
   steps:
+    # The binary is cached by its source: an expression inside the cache step would see the cache action's ref.
+    - id: key
+      shell: bash
+      env:
+        SRC: ${{ github.action_path }}
+      run: |
+        cd "$SRC"
+        hash=$(find . -path ./.git -prune -o -type f \( -name '*.go' -o -name go.mod -o -name go.sum -o -name tools.lock \) -print |
+          LC_ALL=C sort | xargs shasum -a 256 | shasum -a 256 | cut -c1-16)
+        echo "hash=$hash" >> "$GITHUB_OUTPUT"
     - id: cache
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/arix/bin
-        key: arix-${{ runner.os }}-${{ runner.arch }}-${{ inputs.ref || github.action_ref || github.sha }}
+        key: arix-${{ runner.os }}-${{ runner.arch }}-${{ steps.key.outputs.hash }}
 
     # Its own module and build caches keep the Go toolchain arix needs out of the caller's Go caches and PATH.
     - id: install
@@ -34,7 +44,7 @@ runs:
         GOTOOLCHAIN: auto
         GOFLAGS: -mod=readonly
         CGO_ENABLED: "0"
-      run: |
+      run: | # zizmor: ignore[github-env] writes only its own bin dir, under runner.temp
         if [ "$HIT" != true ]; then
           go=$(command -v go || true)
           if [ -z "$go" ] && [ -n "${RUNNER_TOOL_CACHE:-}" ]; then

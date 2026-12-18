@@ -24,11 +24,13 @@ type Plan struct {
 	// Changed lists the files the selection was made from; nil means every job was selected.
 	Changed []string `json:"changed"`
 	// Version is the version this run releases, empty when it releases nothing.
-	Version string  `json:"version,omitempty"`
-	SHA     string  `json:"sha,omitempty"`
-	Jobs    []Job   `json:"jobs"`
-	Images  []Image `json:"images,omitempty"`
-	Charts  []Chart `json:"charts,omitempty"`
+	Version string `json:"version,omitempty"`
+	SHA     string `json:"sha,omitempty"`
+	// Base is the commit the changes were found against, empty when every job was selected.
+	Base   string  `json:"base,omitempty"`
+	Jobs   []Job   `json:"jobs"`
+	Images []Image `json:"images,omitempty"`
+	Charts []Chart `json:"charts,omitempty"`
 	// Assets are the globs of the files a release attaches; Environment the environment it waits in.
 	Assets      []string `json:"assets,omitempty"`
 	Environment string   `json:"environment,omitempty"`
@@ -41,6 +43,7 @@ type Options struct {
 	// Main is a run on the default branch: images get publish.tags.
 	Main bool
 	SHA  string
+	Base string
 	// Owner names the default registry, ghcr.io/<owner>; Source is the repository URL images are labelled with.
 	Owner  string
 	Source string
@@ -111,6 +114,13 @@ func Build(root string, cfg *config.Config, changed []string, o Options) (*Plan,
 			jobs = append(jobs, *j)
 		}
 	}
+	sec, err := securityJob(root, cfg, units)
+	if err != nil {
+		return nil, err
+	}
+	if sec != nil {
+		jobs = append(jobs, *sec)
+	}
 	names := slices.Sorted(maps.Keys(cfg.Jobs))
 	for _, name := range names {
 		js, err := customJobs(root, repo, name, cfg.Jobs[name], units, cfg)
@@ -119,7 +129,7 @@ func Build(root string, cfg *config.Config, changed []string, o Options) (*Plan,
 		}
 		jobs = append(jobs, js...)
 	}
-	p := &Plan{Changed: changed, Version: o.Version, SHA: o.SHA, Jobs: jobs}
+	p := &Plan{Changed: changed, Version: o.Version, SHA: o.SHA, Base: o.Base, Jobs: jobs}
 	if o.Publish {
 		if err := buildPublish(p, cfg, units, repo, o); err != nil {
 			return nil, err
