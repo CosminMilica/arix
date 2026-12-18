@@ -26,8 +26,10 @@ type Plan struct {
 	// Version is the version this run releases, empty when it releases nothing.
 	Version string `json:"version,omitempty"`
 	SHA     string `json:"sha,omitempty"`
-	// Base is the commit the changes were found against, empty when every job was selected.
+	// Base is the commit the changes were found against, empty when every job was selected; Head is the
+	// commit they end at.
 	Base   string  `json:"base,omitempty"`
+	Head   string  `json:"head,omitempty"`
 	Jobs   []Job   `json:"jobs"`
 	Images []Image `json:"images,omitempty"`
 	Charts []Chart `json:"charts,omitempty"`
@@ -44,6 +46,9 @@ type Options struct {
 	Main bool
 	SHA  string
 	Base string
+	// Head is the pull request's last commit, HEAD when empty; Title its title.
+	Head  string
+	Title string
 	// Owner names the default registry, ghcr.io/<owner>; Source is the repository URL images are labelled with.
 	Owner  string
 	Source string
@@ -64,6 +69,8 @@ type Job struct {
 	Needs     []string          `json:"needs,omitempty"`
 	Artifacts []string          `json:"artifacts,omitempty"`
 	Summary   string            `json:"summary,omitempty"`
+	// Outputs are files, by output name, whose contents the job's result keeps.
+	Outputs map[string]string `json:"outputs,omitempty"`
 	// Group is the arix.yaml job this one comes from; needs name groups.
 	Group string `json:"group,omitempty"`
 	// Registry is the registry the job logs in to; Image the image whose publish job this is.
@@ -114,6 +121,9 @@ func Build(root string, cfg *config.Config, changed []string, o Options) (*Plan,
 			jobs = append(jobs, *j)
 		}
 	}
+	if j := commitsJob(cfg, o); j != nil {
+		jobs = append(jobs, *j)
+	}
 	sec, err := securityJob(root, cfg, units)
 	if err != nil {
 		return nil, err
@@ -129,7 +139,7 @@ func Build(root string, cfg *config.Config, changed []string, o Options) (*Plan,
 		}
 		jobs = append(jobs, js...)
 	}
-	p := &Plan{Changed: changed, Version: o.Version, SHA: o.SHA, Base: o.Base, Jobs: jobs}
+	p := &Plan{Changed: changed, Version: o.Version, SHA: o.SHA, Base: o.Base, Head: orDefault(o.Head, "HEAD"), Jobs: jobs}
 	if o.Publish {
 		if err := buildPublish(p, cfg, units, repo, o); err != nil {
 			return nil, err

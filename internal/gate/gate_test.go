@@ -63,3 +63,20 @@ func TestCollect(t *testing.T) {
 		t.Fatalf("%v, %v", rs, err)
 	}
 }
+
+func TestImages(t *testing.T) {
+	p := &plan.Plan{
+		Images: []plan.Image{{Name: "api", Repo: "ghcr.io/o/api"}, {Name: "web", Repo: "ghcr.io/o/web"}, {Name: "db", Repo: "ghcr.io/o/db"}},
+		Jobs: []plan.Job{
+			{ID: "image-api", Image: "api"}, {ID: "image-web", Image: "web"}, {ID: "image-db", Image: "db"}, {ID: "check-a"},
+		},
+	}
+	got, err := Images(p, map[string]*runner.Result{
+		"image-api": {Status: runner.Success, Outputs: map[string]string{"digest": "sha256:a"}},
+		"image-web": {Status: runner.Failure, Outputs: map[string]string{"digest": "sha256:w"}},
+		"check-a":   {Status: runner.Success},
+	})
+	if err != nil || len(got) != 1 || got["api"] != "ghcr.io/o/api@sha256:a" {
+		t.Errorf("images %v, %v", got, err)
+	}
+}

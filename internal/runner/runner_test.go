@@ -47,10 +47,11 @@ func TestRun(t *testing.T) {
 		Steps: []plan.Step{
 			{Name: "env", Run: `test "$GREETING" = hi && test "$ARIX_JOB" = check-unit && test "$UV_PYTHON" = 3.13 && test "$(basename "$PWD")" = unit && lint`},
 			{Name: "fails", Run: "false"},
-			{Name: "still runs", Run: "mkdir -p ../bin/sub && echo built > ../bin/sub/out.txt && echo '| a |' > ../summary.md"},
+			{Name: "still runs", Run: "mkdir -p ../bin/sub && echo built > ../bin/sub/out.txt && echo '| a |' > ../summary.md && echo ' sha256:x' > ../digest"},
 		},
 		Artifacts: []string{"bin/sub"},
 		Summary:   "summary.md",
+		Outputs:   map[string]string{"digest": "digest", "missing": "nope"},
 	}
 	o, out := opts(t, root)
 	res, err := Run(context.Background(), j, o)
@@ -70,6 +71,9 @@ func TestRun(t *testing.T) {
 	}
 	if res.Summary != "| a |\n" {
 		t.Errorf("summary %q", res.Summary)
+	}
+	if len(res.Outputs) != 1 || res.Outputs["digest"] != "sha256:x" {
+		t.Errorf("outputs %v", res.Outputs)
 	}
 	saved, err := ReadResult(filepath.Join(o.OutDir, ResultFile))
 	if err != nil || saved.Status != Failure {

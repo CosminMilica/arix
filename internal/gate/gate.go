@@ -81,3 +81,20 @@ func Table(p *plan.Plan, results map[string]*runner.Result) (string, bool) {
 func escape(s string) string {
 	return strings.NewReplacer("|", `\|`, "\n", " ").Replace(s)
 }
+
+// Images are the images this run published, by name: repository@digest.
+func Images(p *plan.Plan, results map[string]*runner.Result) (map[string]string, error) {
+	out := map[string]string{}
+	for _, j := range p.Jobs {
+		r := results[j.ID]
+		if j.Image == "" || r == nil || r.Status != runner.Success || r.Outputs["digest"] == "" {
+			continue
+		}
+		img, err := p.Image(j.Image)
+		if err != nil {
+			return nil, err
+		}
+		out[img.Name] = img.Repo + "@" + r.Outputs["digest"]
+	}
+	return out, nil
+}
