@@ -6,7 +6,8 @@
     </pattern>
     <mask id="lenses" maskUnits="userSpaceOnUse" x="0" y="0" width="2400" height="1340">
       <rect width="2400" height="1340" fill="white"/>
-      <path d="M540,640 C510,610 472,596 440,596 C405,596 380,612 380,634 C380,656 405,672 440,672 C472,672 510,670 540,640 C570,610 608,596 640,596 C675,596 700,612 700,634 C700,656 675,672 640,672 C608,672 570,670 540,640 Z" fill="black" stroke="black" stroke-width="14"/>
+      <path d="M540,634 L578,598 L672,598 L700,618 L700,650 L672,672 L578,672 L540,634 L502,598 L408,598 L380,618 L380,650 L408,672 L502,672 Z" fill="black" stroke="black" stroke-width="14"/>
+      <path d="M462,578 L438,598 L462,618 M618,578 L642,598 L618,618" fill="none" stroke="black" stroke-width="30"/>
     </mask>
   </defs>
   <g transform="translate(0 0)">
@@ -76,8 +77,8 @@
     <path d="M273,710 Q370,950 540,1013 Q710,950 807,710" fill="none"/>
   </g>
   </g>
-  <path d="M540,640 C510,610 472,596 440,596 C405,596 380,612 380,634 C380,656 405,672 440,672 C472,672 510,670 540,640 C570,610 608,596 640,596 C675,596 700,612 700,634 C700,656 675,672 640,672 C608,672 570,670 540,640 Z" fill="none" stroke="#1F2328" stroke-width="14" stroke-linejoin="round"/>
-  <g fill="#1F2328" stroke="#1F2328" stroke-width="5" stroke-linejoin="round"><path d="M638.5,597 L608.5,579.0 L608.5,615.0 Z"/><path d="M441.5,597 L471.5,579.0 L471.5,615.0 Z"/></g>
+  <path d="M540,634 L578,598 L672,598 L700,618 L700,650 L672,672 L578,672 L540,634 L502,598 L408,598 L380,618 L380,650 L408,672 L502,672 Z" fill="none" stroke="#1F2328" stroke-width="14" stroke-linejoin="miter"/>
+  <path d="M462,578 L438,598 L462,618 M618,578 L642,598 L618,618" fill="none" stroke="#1F2328" stroke-width="14" stroke-linejoin="miter" stroke-linecap="butt"/>
 
 
   </g>

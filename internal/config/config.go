@@ -21,18 +21,25 @@ const FileName = "arix.yaml"
 var (
 	DefaultTypes = []string{"build", "chore", "ci", "docs", "feat", "fix", "perf", "refactor", "revert", "style", "test"}
 	Languages    = []string{"go", "rust", "python", "node"}
+	Stages       = []string{"check", "build", "verify", "publish"}
 )
 
 const (
 	DefaultScope     = `[^)]+`
 	DefaultMaxHeader = 100
+	DefaultRunner    = "ubuntu-latest"
+	DefaultTimeout   = 15
 )
 
 type Config struct {
-	Version int             `yaml:"version"`
-	Commits Commits         `yaml:"commits"`
-	Ignore  []string        `yaml:"ignore"`
-	Units   map[string]Unit `yaml:"units"`
+	Version  int                `yaml:"version"`
+	Commits  Commits            `yaml:"commits"`
+	Ignore   []string           `yaml:"ignore"`
+	Global   []string           `yaml:"global"`
+	Units    map[string]Unit    `yaml:"units"`
+	Jobs     map[string]Job     `yaml:"jobs"`
+	Services map[string]Service `yaml:"services"`
+	Gate     Gate               `yaml:"gate"`
 }
 
 type Commits struct {
@@ -41,8 +48,78 @@ type Commits struct {
 	MaxHeader int      `yaml:"max_header"`
 }
 
+// Unit settings apply to every unit whose path matches the key, a path or a glob.
 type Unit struct {
-	Lang string `yaml:"lang"`
+	Lang     string            `yaml:"lang"`
+	Install  *Step             `yaml:"install"`
+	Lint     *Step             `yaml:"lint"`
+	Build    *Step             `yaml:"build"`
+	Test     *Step             `yaml:"test"`
+	Audit    *Step             `yaml:"audit"`
+	Env      map[string]string `yaml:"env"`
+	Services []string          `yaml:"services"`
+	Setup    []string          `yaml:"setup"`
+	Paths    []string          `yaml:"paths"`
+	Runner   string            `yaml:"runner"`
+	Timeout  int               `yaml:"timeout"`
+}
+
+// Step is a shell script, or false to skip the step.
+type Step struct {
+	Run string
+	Off bool
+}
+
+func (s *Step) UnmarshalYAML(n *yaml.Node) error {
+	if n.Tag == "!!bool" {
+		var b bool
+		if err := n.Decode(&b); err != nil {
+			return err
+		}
+		if b {
+			return fmt.Errorf("line %d: a step is a command or false", n.Line)
+		}
+		s.Off = true
+		return nil
+	}
+	if err := n.Decode(&s.Run); err != nil {
+		return err
+	}
+	if strings.TrimSpace(s.Run) == "" {
+		return fmt.Errorf("line %d: a step is a command or false", n.Line)
+	}
+	return nil
+}
+
+// Job is a job of its own. {name}, {path} and the matrix keys are replaced in its strings.
+type Job struct {
+	Name      string              `yaml:"name"`
+	Stage     string              `yaml:"stage"`
+	Needs     []string            `yaml:"needs"`
+	ForEach   string              `yaml:"for_each"`
+	Matrix    map[string][]string `yaml:"matrix"`
+	Dir       string              `yaml:"dir"`
+	Run       string              `yaml:"run"`
+	Env       map[string]string   `yaml:"env"`
+	Services  []string            `yaml:"services"`
+	Setup     []string            `yaml:"setup"`
+	Runner    string              `yaml:"runner"`
+	Timeout   int                 `yaml:"timeout"`
+	Paths     []string            `yaml:"paths"`
+	Artifacts []string            `yaml:"artifacts"`
+	Summary   string              `yaml:"summary"`
+}
+
+type Service struct {
+	Image  string            `yaml:"image"`
+	Env    map[string]string `yaml:"env"`
+	Ports  []int             `yaml:"ports"`
+	Health string            `yaml:"health"`
+}
+
+// Gate is what the final job adds to its table: a script whose output is appended to the summary.
+type Gate struct {
+	Summary string `yaml:"summary"`
 }
 
 // Load reads <dir>/arix.yaml; a repository without one gets the defaults.
@@ -61,8 +138,9 @@ func Load(dir string) (*Config, error) {
 		return nil, fmt.Errorf("%s: %w", FileName, err)
 	}
 	for p := range cfg.Units {
-		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(p))); err != nil {
-			return nil, fmt.Errorf("%s: units.%s: %w", FileName, p, err)
+		matches, err := filepath.Glob(filepath.Join(dir, filepath.FromSlash(p)))
+		if err != nil || len(matches) == 0 {
+			return nil, fmt.Errorf("%s: units.%s: no such path", FileName, p)
 		}
 	}
 	return cfg, nil
@@ -92,38 +170,120 @@ func (c *Config) applyDefaults() {
 	if c.Commits.MaxHeader == 0 {
 		c.Commits.MaxHeader = DefaultMaxHeader
 	}
+	for name, j := range c.Jobs {
+		if j.Stage == "" {
+			j.Stage = "verify"
+		}
+		if j.Name == "" {
+			j.Name = name
+		}
+		c.Jobs[name] = j
+	}
 }
 
-var typeName = regexp.MustCompile(`^[a-z]+$`)
+var (
+	typeName = regexp.MustCompile(`^[a-z]+$`)
+	idName   = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+)
+
+func StageIndex(stage string) int {
+	return slices.Index(Stages, stage)
+}
 
 func (c *Config) validate() error {
 	var errs []error
+	add := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
 	if c.Version != 1 {
-		errs = append(errs, fmt.Errorf("version: must be 1, got %d", c.Version))
+		add("version: must be 1, got %d", c.Version)
 	}
 	for _, t := range c.Commits.Types {
 		if !typeName.MatchString(t) {
-			errs = append(errs, fmt.Errorf("commits.types: %q is not a lowercase word", t))
+			add("commits.types: %q is not a lowercase word", t)
 		}
 	}
 	if _, err := regexp.Compile(c.Commits.Scope); err != nil {
-		errs = append(errs, fmt.Errorf("commits.scope: %w", err))
+		add("commits.scope: %w", err)
 	}
 	if c.Commits.MaxHeader < 0 {
-		errs = append(errs, fmt.Errorf("commits.max_header: must be positive"))
+		add("commits.max_header: must be positive")
 	}
-	for _, g := range c.Ignore {
-		if _, err := path.Match(g, ""); err != nil {
-			errs = append(errs, fmt.Errorf("ignore: %q: %w", g, err))
+	for _, list := range [][]string{c.Ignore, c.Global} {
+		for _, g := range list {
+			if _, err := path.Match(g, ""); err != nil {
+				add("ignore/global: %q: %w", g, err)
+			}
 		}
 	}
 	for p, u := range c.Units {
-		if p == "" || path.IsAbs(p) || path.Clean(p) != p || p == ".." || strings.HasPrefix(p, "../") {
-			errs = append(errs, fmt.Errorf("units: %q must be a clean path inside the repository", p))
+		if !cleanPath(p) {
+			add("units: %q must be a clean path or glob inside the repository", p)
+		} else if _, err := path.Match(p, ""); err != nil {
+			add("units: %q: %w", p, err)
 		}
 		if u.Lang != "" && !slices.Contains(Languages, u.Lang) {
-			errs = append(errs, fmt.Errorf("units.%s.lang: %q is not one of %s", p, u.Lang, strings.Join(Languages, ", ")))
+			add("units.%s.lang: %q is not one of %s", p, u.Lang, strings.Join(Languages, ", "))
+		}
+		if u.Timeout < 0 {
+			add("units.%s.timeout: must be positive minutes", p)
+		}
+		errs = append(errs, c.checkServices("units."+p, u.Services)...)
+	}
+	for name, j := range c.Jobs {
+		where := "jobs." + name
+		if !idName.MatchString(name) {
+			add("%s: the name must be lowercase letters, digits and dashes", where)
+		}
+		if StageIndex(j.Stage) < 0 {
+			add("%s.stage: %q is not one of %s", where, j.Stage, strings.Join(Stages, ", "))
+		}
+		if strings.TrimSpace(j.Run) == "" {
+			add("%s.run: is required", where)
+		}
+		if j.Timeout < 0 {
+			add("%s.timeout: must be positive minutes", where)
+		}
+		if j.ForEach != "" {
+			if _, err := path.Match(j.ForEach, ""); err != nil {
+				add("%s.for_each: %w", where, err)
+			}
+		}
+		for k, vs := range j.Matrix {
+			if !idName.MatchString(k) || len(vs) == 0 {
+				add("%s.matrix.%s: needs a lowercase key and at least one value", where, k)
+			}
+		}
+		for _, n := range j.Needs {
+			dep, ok := c.Jobs[n]
+			switch {
+			case !ok:
+				add("%s.needs: no job %q", where, n)
+			case StageIndex(dep.Stage) >= StageIndex(j.Stage):
+				add("%s.needs: %s runs in stage %s, which is not before %s", where, n, dep.Stage, j.Stage)
+			}
+		}
+		errs = append(errs, c.checkServices(where, j.Services)...)
+	}
+	for name, s := range c.Services {
+		if !idName.MatchString(name) {
+			add("services.%s: the name must be lowercase letters, digits and dashes", name)
+		}
+		if s.Image == "" {
+			add("services.%s.image: is required", name)
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func (c *Config) checkServices(where string, names []string) []error {
+	var errs []error
+	for _, s := range names {
+		if _, ok := c.Services[s]; !ok {
+			errs = append(errs, fmt.Errorf("%s.services: no service %q", where, s))
+		}
+	}
+	return errs
+}
+
+func cleanPath(p string) bool {
+	return p != "" && !path.IsAbs(p) && path.Clean(p) == p && p != ".." && !strings.HasPrefix(p, "../")
 }

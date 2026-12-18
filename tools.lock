@@ -1,5 +1,20 @@
 # Tools arix installs, pinned by version and sha256 per platform. Update with `arix tools pin <name>`.
 tools:
+  cargo-deny:
+    version: 0.20.2
+    url: https://github.com/EmbarkStudios/cargo-deny/releases/download/{version}/cargo-deny-{version}-{arch}-{os}.tar.gz
+    path: cargo-deny-{version}-{arch}-{os}/cargo-deny
+    os:
+      darwin: apple-darwin
+      linux: unknown-linux-musl
+    arch:
+      amd64: x86_64
+      arm64: aarch64
+    sha256:
+      darwin/amd64: 248da7f581724e470071990c088ffc55c811981715f4cbdb258621fb79f8b7a6
+      darwin/arm64: fe67d82a10d8597a3549364cb733a3f9cc1bfff9031b7ae46384a9f2a72090c3
+      linux/amd64: 9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f
+      linux/arm64: 995c82be0defc7a025cae49a2aa2644ce8245c9a3318fc4103907c6a285e8c7d
   gitleaks:
     version: 8.30.1
     url: https://github.com/gitleaks/gitleaks/releases/download/v{version}/gitleaks_{version}_{os}_{arch}.tar.gz
@@ -20,3 +35,18 @@ tools:
       darwin/arm64: d1e409481a8ca846c4bc97e781eb5cb1bd5c23353a0b3977a1cbda1b1b6447d5
       linux/amd64: 9b7fe6a6bf6334b98decf8d86b11415ea7889afdabdd1959fdce23af2a9ebcea
       linux/arm64: b4d8f17068b35ee6060cc2f69a16fb48740d706fbba81661c318649c114a6998
+  ruff:
+    version: 0.17.3
+    url: https://github.com/astral-sh/ruff/releases/download/{version}/ruff-{arch}-{os}.tar.gz
+    path: ruff-{arch}-{os}/ruff
+    os:
+      darwin: apple-darwin
+      linux: unknown-linux-musl
+    arch:
+      amd64: x86_64
+      arm64: aarch64
+    sha256:
+      darwin/amd64: 17f95b1bee24d70de62ffe5beec7f71bb541c7e3d147a1c3d84f7cd6525f6fdf
+      darwin/arm64: 118f7121aa838785672bf612487f755a89108bb5f44e0f3df96c5967a72614f9
+      linux/amd64: 85e76bbb60e708a22624b31efb227e8bdaa6978177b93c146d352de4caf37ba1
+      linux/arm64: 650d5991fea0baf8a5ee17672a3b20c45ac238ac85fa09077d66ef0cec31cdcf

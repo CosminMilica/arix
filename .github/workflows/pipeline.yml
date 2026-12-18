@@ -1,0 +1,216 @@
+name: arix
+
+# The whole pipeline of a repository: arix plans the jobs from arix.yaml once, each stage runs its jobs as a
+# matrix, and the gate checks that every planned job passed. Call it with the arix commit SHA:
+#   uses: CosminMilica/arix/.github/workflows/pipeline.yml@<sha> # vX.Y.Z
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: Runner of the plan and gate jobs
+        type: string
+        default: ubuntu-latest
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 10
+    outputs:
+      check: ${{ steps.plan.outputs.check }}
+      build: ${{ steps.plan.outputs.build }}
+      verify: ${{ steps.plan.outputs.verify }}
+      publish: ${{ steps.plan.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .arix
+          persist-credentials: false
+      - uses: ./.arix
+        with:
+          ref: ${{ job.workflow_sha }}
+      - run: echo .arix >> .git/info/exclude
+      - id: plan
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
+          PUBLISH: ${{ github.event_name != 'pull_request' }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/arix-plan"
+          arix plan --github --base "$BASE" --publish="$PUBLISH" --out "$RUNNER_TEMP/arix-plan/plan.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arix-plan
+          path: ${{ runner.temp }}/arix-plan/plan.json
+          retention-days: 7
+          if-no-files-found: error
+
+  check:
+    name: ${{ matrix.job.name }}
+    needs: plan
+    if: needs.plan.outputs.check != '[]'
+    runs-on: ${{ matrix.job.runner }}
+    timeout-minutes: ${{ matrix.job.timeout }}
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJSON(needs.plan.outputs.check) }}
+    steps: &steps
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .arix
+          persist-credentials: false
+      - uses: ./.arix
+        with:
+          ref: ${{ job.workflow_sha }}
+      - run: echo .arix >> .git/info/exclude
+      - if: matrix.job.setup.go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ${{ matrix.job.setup.go }}
+          cache-dependency-path: ${{ matrix.job.setup.go_sum }}
+      - if: matrix.job.setup.node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.job.setup.node }}
+          cache: ${{ matrix.job.setup.node_cache }}
+          cache-dependency-path: ${{ matrix.job.setup.node_lock }}
+      - if: matrix.job.setup.python
+        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          python-version: ${{ matrix.job.setup.python }}
+      - if: matrix.job.setup.rust
+        working-directory: ${{ matrix.job.setup.rust }}
+        run: |
+          if [ -f rust-toolchain.toml ] || [ -f rust-toolchain ]; then rustup toolchain install; fi
+      - if: matrix.job.setup.rust
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ${{ matrix.job.setup.rust }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: arix-plan
+          path: ${{ runner.temp }}/arix-plan
+      - if: matrix.job.download
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: arix-artifact-*
+          path: ${{ runner.temp }}/arix-in
+      - env:
+          ID: ${{ matrix.job.id }}
+        run: |
+          arix run --plan "$RUNNER_TEMP/arix-plan/plan.json" --out "$RUNNER_TEMP/arix-out" \
+            --artifacts-in "$RUNNER_TEMP/arix-in" "$ID"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arix-result-${{ matrix.job.id }}
+          path: ${{ runner.temp }}/arix-out/result.json
+          retention-days: 7
+          if-no-files-found: warn
+      - if: ${{ !cancelled() && matrix.job.artifacts }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arix-artifact-${{ matrix.job.id }}
+          path: ${{ runner.temp }}/arix-out/artifacts.tar.gz
+          retention-days: 7
+          if-no-files-found: warn
+
+  build:
+    name: ${{ matrix.job.name }}
+    needs: [plan, check]
+    if: >-
+      !cancelled() && needs.plan.outputs.build != '[]' &&
+      contains(fromJSON('["success", "skipped"]'), needs.check.result)
+    runs-on: ${{ matrix.job.runner }}
+    timeout-minutes: ${{ matrix.job.timeout }}
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJSON(needs.plan.outputs.build) }}
+    steps: *steps
+
+  verify:
+    name: ${{ matrix.job.name }}
+    needs: [plan, check, build]
+    if: >-
+      !cancelled() && needs.plan.outputs.verify != '[]' &&
+      contains(fromJSON('["success", "skipped"]'), needs.check.result) &&
+      contains(fromJSON('["success", "skipped"]'), needs.build.result)
+    runs-on: ${{ matrix.job.runner }}
+    timeout-minutes: ${{ matrix.job.timeout }}
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJSON(needs.plan.outputs.verify) }}
+    steps: *steps
+
+  publish:
+    name: ${{ matrix.job.name }}
+    needs: [plan, check, build, verify]
+    if: >-
+      !cancelled() && needs.plan.outputs.publish != '[]' &&
+      contains(fromJSON('["success", "skipped"]'), needs.check.result) &&
+      contains(fromJSON('["success", "skipped"]'), needs.build.result) &&
+      contains(fromJSON('["success", "skipped"]'), needs.verify.result)
+    runs-on: ${{ matrix.job.runner }}
+    timeout-minutes: ${{ matrix.job.timeout }}
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJSON(needs.plan.outputs.publish) }}
+    steps: *steps
+
+  gate:
+    name: Gate
+    needs: [plan, check, build, verify, publish]
+    if: always()
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .arix
+          persist-credentials: false
+      - uses: ./.arix
+        with:
+          ref: ${{ job.workflow_sha }}
+      - run: echo .arix >> .git/info/exclude
+      - if: needs.plan.result != 'success'
+        run: |
+          echo "::error::The plan job did not pass"
+          exit 1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: arix-plan
+          path: ${{ runner.temp }}/arix-plan
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: arix-result-*
+          path: ${{ runner.temp }}/arix-results
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: arix-artifact-*
+          path: ${{ runner.temp }}/arix-in
+      - run: |
+          mkdir -p "$RUNNER_TEMP/arix-results"
+          arix gate --plan "$RUNNER_TEMP/arix-plan/plan.json" --results "$RUNNER_TEMP/arix-results" \
+            --artifacts-in "$RUNNER_TEMP/arix-in"
