@@ -237,3 +237,50 @@ func TestBuildErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestMatrixListHistoryAndSetupDir(t *testing.T) {
+	root := repo(t, map[string]string{
+		"go.mod":                   "module r\n\ngo 1.27\n",
+		"bpf/Cargo.toml":           "[package]\n",
+		"compiler/pyproject.toml":  "[project]\nrequires-python = \">=3.12\"\n",
+		"compiler/.python-version": "3.12\n",
+		"arix.yaml": `version: 1
+ignore: [".", "*"]
+jobs:
+  install:
+    name: "install ({arch})"
+    matrix:
+      - {arch: amd64, runner: ubuntu-latest}
+      - {arch: arm64, runner: ubuntu-24.04-arm}
+    runner: "{runner}"
+    setup: [go, rust:bpf, python:compiler, helm]
+    history: true
+    run: make install ARCH={arch}
+`,
+	})
+	cfg, err := config.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := Build(root, cfg, nil, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := ids(p), []string{"install-amd64-ubuntu-latest", "install-arm64-ubuntu-24-04-arm"}; !slices.Equal(got, want) {
+		t.Fatalf("jobs %v, want %v", got, want)
+	}
+	j := p.Jobs[1]
+	if j.Name != "install (arm64)" || j.Runner != "ubuntu-24.04-arm" || j.Steps[0].Run != "make install ARCH=arm64" || !j.History {
+		t.Errorf("job: %+v", j)
+	}
+	if j.Setup.Go != "go.mod" || j.Setup.Rust != "bpf" || j.Setup.Python != "3.12" || !slices.Equal(j.Tools, []string{"helm"}) {
+		t.Errorf("setup %+v, tools %v", j.Setup, j.Tools)
+	}
+	stages, err := p.Stages()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(stages["verify"], `"history":true`) {
+		t.Errorf("matrix: %s", stages["verify"])
+	}
+}

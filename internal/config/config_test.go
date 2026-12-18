@@ -31,6 +31,9 @@ func TestParseErrors(t *testing.T) {
 		"version: 1\nunits:\n  bpf: {image: x}\n":                                           "image",
 		"version: 1\nignore: ['[']\n":                                                       "ignore",
 		"version: 1\ncommits:\n  max_header: -1\n":                                          "max_header",
+		"version: 1\njobs:\n  k: {run: x, matrix: [{a: 1}, {b: 2}]}\n":                      "every matrix entry",
+		"version: 1\njobs:\n  k: {run: x, matrix: {a: []}}\n":                               "no values",
+		"version: 1\njobs:\n  k: {run: x, matrix: [{A: 1}]}\n":                              "matrix.A",
 		"version: 1\npublish:\n  registry: GHCR.io/x\n":                                     "publish.registry",
 		"version: 1\npublish:\n  platforms: [linux/s390x]\n":                                "publish.platforms",
 		"version: 1\npublish:\n  tags: ['-edge']\n":                                         "image tag",
@@ -67,5 +70,21 @@ func TestLoad(t *testing.T) {
 	}
 	if cfg, err := Load(dir); err != nil || cfg.Units["bpf"].Lang != "rust" {
 		t.Fatalf("unit: %+v, %v", cfg, err)
+	}
+}
+
+func TestExamples(t *testing.T) {
+	files, err := filepath.Glob("../../docs/examples/*.yaml")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no examples: %v", err)
+	}
+	for _, f := range files {
+		data, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Parse(data); err != nil {
+			t.Errorf("%s: %v", f, err)
+		}
 	}
 }

@@ -1,0 +1,193 @@
+# ariguard's ci.yml as arix jobs: gates G0-G11 run their Makefile targets.
+version: 1
+# Every gate is a Makefile target: no default unit checks.
+ignore: [".", "*"]
+
+jobs:
+  lint:
+    name: G0 lint
+    stage: check
+    setup: [go, rust:bpf, golangci-lint, buf, ruff, shellcheck]
+    run: make ci-hygiene
+
+  unit:
+    name: G1 unit tests
+    stage: check
+    setup: [go, rust:bpf, python:compiler]
+    run: |
+      uv venv --python 3.12 && . .venv/bin/activate
+      uv pip install -e ./compiler pytest pytest-cov robotframework==7.5.1
+      make ci-unit
+
+  contract:
+    name: G2 contracts
+    stage: check
+    timeout: 10
+    history: true
+    setup: [go, python:compiler, buf]
+    run: |
+      uv venv --python 3.12 && . .venv/bin/activate
+      uv pip install -e ./compiler
+      make ci-contract
+
+  security:
+    name: G6 security
+    stage: check
+    history: true
+    setup: [go, rust:bpf, python:compiler, cargo-deny, gitleaks]
+    run: |
+      go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
+      export PATH="$(go env GOPATH)/bin:$PATH"
+      uv venv --python 3.12 && . .venv/bin/activate
+      uv pip install -e ./compiler pip-audit==2.10.1
+      make ci-security
+
+  console:
+    name: G7 console
+    stage: check
+    timeout: 12
+    setup: [go:console/backend, node:console/frontend]
+    run: make ci-console
+
+  helm:
+    name: G8 helm
+    stage: check
+    timeout: 8
+    setup: [helm, kubeconform]
+    run: make ci-helm
+
+  compiler:
+    name: G9 compiler
+    stage: check
+    timeout: 12
+    setup: [go, python:compiler]
+    run: |
+      uv venv --python 3.12 && . .venv/bin/activate
+      uv pip install -e ./compiler pytest pytest-cov
+      make ci-compiler
+
+  lab:
+    name: G11 lab safety
+    stage: check
+    timeout: 10
+    setup: [python:compiler, tofu, shellcheck]
+    run: |
+      uv venv --python 3.12 && . .venv/bin/activate
+      uv pip install -e ./compiler pytest cfn-lint==1.61.0
+      make ci-lab
+
+  bpf:
+    name: G3 build BPF
+    stage: build
+    needs: [lint, unit, contract]
+    timeout: 20
+    setup: [go, rust:bpf, bpf-linker]
+    run: make ci-bpf
+    artifacts: [bin/ariguard.bpf.o, bin/ariguard-ev.bpf.o]
+
+  kernel:
+    name: "G4 kernel {kernel}"
+    needs: [bpf]
+    timeout: 20
+    matrix:
+      kernel: ["5.15", "6.1", "6.6", "6.12", "7.0", stable, host]
+    setup: [go, vimto]
+    run: |
+      if [ "{kernel}" = host ]; then
+        make ci-kernel-host
+      else
+        sudo apt-get update -q
+        sudo apt-get install -y -q --no-install-recommends qemu-system-x86
+        sudo chmod 0666 /dev/kvm
+        make ci-kernel KERNEL={kernel}
+      fi
+    artifacts: ["bin/verifier/{kernel}.json"]
+
+  kernel-arm64:
+    name: G4 kernel arm64
+    needs: [bpf]
+    runner: ubuntu-24.04-arm
+    timeout: 25
+    setup: [go, vimto]
+    run: |
+      make ci-kernel-host HOST_LABEL=host-arm64
+      if [ ! -e /dev/kvm ]; then
+        echo "::notice::no /dev/kvm on the arm64 runner; the 6.6 VM leg is skipped"
+        exit 0
+      fi
+      sudo apt-get update -q
+      sudo apt-get install -y -q --no-install-recommends qemu-system-arm
+      sudo chmod 0666 /dev/kvm
+      make ci-kernel KERNEL=6.6 KERNEL_LABEL=6.6-arm64
+    artifacts: ["bin/verifier/*-arm64.json"]
+
+  helm-install:
+    name: "G8 helm install (kind, {arch})"
+    needs: [helm]
+    matrix:
+      - {arch: amd64, runner: ubuntu-latest}
+      - {arch: arm64, runner: ubuntu-24.04-arm}
+    runner: "{runner}"
+    timeout: 30
+    setup: [go, rust:bpf, python:compiler, bpf-linker, helm, kind, kubectl]
+    run: |
+      uv venv --python 3.12 && . .venv/bin/activate
+      uv pip install -e ./compiler
+      make ci-helm-install
+
+  rulegen:
+    name: G10 rule-gen gate
+    needs: [bpf]
+    timeout: 15
+    setup: [go, python:compiler]
+    run: |
+      uv venv --python 3.12 && . .venv/bin/activate
+      uv pip install -e ./compiler
+      make ci-rulegen-host
+
+  e2e:
+    name: G5 end-to-end
+    needs: [bpf]
+    timeout: 30
+    setup: [go, rust:bpf, python:compiler, bpf-linker, kind, kubectl]
+    env:
+      ARIGUARD_SOAK_SECONDS: "300"
+    run: |
+      diagnostics() {
+        set +e
+        node=ariguard-dev-control-plane
+        echo "::group::host + cgroup"
+        uname -a
+        stat -fc 'cgroup fs: %T' /sys/fs/cgroup
+        echo "runner cgroup: $(cat /proc/self/cgroup)"
+        docker info --format 'docker cgroup: {{.CgroupDriver}} v{{.CgroupVersion}}'
+        echo "::endgroup::"
+        echo "::group::bpftool on runner"
+        command -v bpftool; bpftool version; sudo -n bpftool map show 2>&1 | head
+        echo "::endgroup::"
+        echo "::group::kind node capabilities (what the agent can mount)"
+        docker exec "$node" sh -c 'ls -l /sys/kernel/btf/vmlinux; echo ---; ls -ld /sys/kernel/debug /sys/kernel/debug/tracing /sys/kernel/tracing /sys/fs/bpf 2>&1; echo ---; mount | grep -E "bpf|tracefs|debugfs|/sys " ' 2>&1
+        echo "::endgroup::"
+        echo "::group::agent pods + daemonset"
+        kubectl -n ariguard-system get pods -o wide
+        kubectl -n ariguard-system describe ds ariguard-agent | tail -40
+        echo "::endgroup::"
+        echo "::group::agent logs (current + previous)"
+        kubectl -n ariguard-system logs -l app.kubernetes.io/name=ariguard-agent --tail=200
+        kubectl -n ariguard-system logs -l app.kubernetes.io/name=ariguard-agent --previous --tail=200
+        echo "::endgroup::"
+      }
+      sudo apt-get update -q
+      sudo apt-get install -y -q --no-install-recommends bpftool \
+        || sudo apt-get install -y -q --no-install-recommends linux-tools-common "linux-tools-$(uname -r)"
+      bpftool version
+      kind create cluster --name ariguard-dev --config deploy/kind/cluster.yaml --wait 60s
+      uv venv --python 3.12 && . .venv/bin/activate
+      uv pip install -e ./compiler
+      export TMPDIR="$PWD/bin/exit-check"
+      mkdir -p "$TMPDIR"
+      make ci-e2e || { diagnostics; exit 1; }
+    artifacts: [bin/exit-check]
+
+gate:
+  summary: testdata/scripts/verifier-table.sh bin/verifier/*.json

@@ -1,5 +1,35 @@
 # Tools arix installs, pinned by version and sha256 per platform. Update with `arix tools pin <name>`.
 tools:
+  bpf-linker:
+    version: 0.12.0
+    url: https://github.com/aya-rs/bpf-linker/releases/download/v{version}/bpf-linker-{arch}-{os}.tar.zst
+    path: bpf-linker
+    os:
+      darwin: apple-darwin
+      linux: unknown-linux-musl
+    arch:
+      amd64: x86_64
+      arm64: aarch64
+    sha256:
+      darwin/amd64: 93ddc50fc97ff412e4470639e7ed85107126128b98d2593b5b3388c9325d8373
+      darwin/arm64: 08be0f9ae1e153944ec7e180d587bd9c2935d8dbdddf95e4d92205ee660867f4
+      linux/amd64: 6789717c8cb6a2a5d920f3b6bfac2bd7efc00f6228ecd149108a99699a75c679
+      linux/arm64: 5e201e69dafac7af98f9788f1c68edd5ccc8fa0805093f899bf02bd2947b3935
+  buf:
+    version: 1.75.0
+    url: https://github.com/bufbuild/buf/releases/download/v{version}/buf-{os}-{arch}.tar.gz
+    path: buf/bin/buf
+    os:
+      darwin: Darwin
+      linux: Linux
+    arch:
+      amd64: x86_64
+      linux/arm64: aarch64
+    sha256:
+      darwin/amd64: d04292081e76c19c613d2411b2d0b3619d6d49d54ce6cbcf9e12f72edce0532b
+      darwin/arm64: 5478531c4645c5b80866e87d76d73f0e8bf5a35644b12c92cbdcc408e7c8b9d3
+      linux/amd64: 7168a06e29bd5eb8d1530848f242264f7a86b9b8af3b2e811570fbea0c929a30
+      linux/arm64: 0fe2cf43cff973e27a09219e611d98101cb22b0fee398f10f2be2256dd7f892e
   cargo-deny:
     version: 0.20.2
     url: https://github.com/EmbarkStudios/cargo-deny/releases/download/{version}/cargo-deny-{version}-{arch}-{os}.tar.gz
@@ -43,6 +73,40 @@ tools:
       darwin/arm64: d1e409481a8ca846c4bc97e781eb5cb1bd5c23353a0b3977a1cbda1b1b6447d5
       linux/amd64: 9b7fe6a6bf6334b98decf8d86b11415ea7889afdabdd1959fdce23af2a9ebcea
       linux/arm64: b4d8f17068b35ee6060cc2f69a16fb48740d706fbba81661c318649c114a6998
+  helm:
+    version: 3.22.1
+    url: https://get.helm.sh/helm-v{version}-{os}-{arch}.tar.gz
+    path: '{os}-{arch}/helm'
+    sha256:
+      darwin/amd64: cf850a81b908f8eef0331e6b18776da2767bcac639ca84472311dad20008495c
+      darwin/arm64: e73da8a0b0d5193774fdff17ce6319c7436bb22ee229b45fd64f3c40368c753a
+      linux/amd64: 896cf63684a42a723d61c980369d6e588330927deb13676ca0d85006dd6da0ea
+      linux/arm64: 4c29e286b279d170fa048ddfc3e4e83dcd069ca9c52102766ba672d7149e694d
+  kind:
+    version: 0.33.0
+    url: https://github.com/kubernetes-sigs/kind/releases/download/v{version}/kind-{os}-{arch}
+    sha256:
+      darwin/amd64: 5a99f26f57246dc9319dd294803313197a0f34d33c525b3ea8b655db5916ece0
+      darwin/arm64: 0c8c7dbe5e23594a198b786c4bc13dacc101fa6196b0cb0b23a1ca44e61f4b4f
+      linux/amd64: aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
+      linux/arm64: 20022bee6cfcd5086cb7234d218e3454e6090022f2a8f55d1fa7fcf42c3867a2
+  kubeconform:
+    version: 0.6.7
+    url: https://github.com/yannh/kubeconform/releases/download/v{version}/kubeconform-{os}-{arch}.tar.gz
+    path: kubeconform
+    sha256:
+      darwin/amd64: 3b5324ac4fd38ac60a49823b4051ff42ff7eb70144f1e9741fed1d14bc4fdb4e
+      darwin/arm64: cbb47d938a8d18eb5f79cb33663b2cecdee0c8ac0bf562ebcfca903df5f0802f
+      linux/amd64: 95f14e87aa28c09d5941f11bd024c1d02fdc0303ccaa23f61cef67bc92619d73
+      linux/arm64: dc82f79bb03c5479b1ae5fd4af221e4b5a3111f62bf01a2795d9c5c20fa96644
+  kubectl:
+    version: 1.37.1
+    url: https://dl.k8s.io/release/v{version}/bin/{os}/{arch}/kubectl
+    sha256:
+      darwin/amd64: 6851381c486ff6edd691623e3d65c87cb9a5b02887ff8fbbb38d8a031b748387
+      darwin/arm64: fd65982c97ddad3106754b69ffa196d0e543aa591930ae52aed1adfb92f8c77f
+      linux/amd64: 65691ff77eb6fa44c908b77a1082c9f092c3b9733b5cefabec0d1104890e21a8
+      linux/arm64: ff749f4b78d9c4f1ec87307df9b50119ed819e2094aa9810cb9acffc3286c8c7
   ruff:
     version: 0.17.3
     url: https://github.com/astral-sh/ruff/releases/download/{version}/ruff-{arch}-{os}.tar.gz
@@ -58,6 +122,18 @@ tools:
       darwin/arm64: 118f7121aa838785672bf612487f755a89108bb5f44e0f3df96c5967a72614f9
       linux/amd64: 85e76bbb60e708a22624b31efb227e8bdaa6978177b93c146d352de4caf37ba1
       linux/arm64: 650d5991fea0baf8a5ee17672a3b20c45ac238ac85fa09077d66ef0cec31cdcf
+  shellcheck:
+    version: 0.11.0
+    url: https://github.com/koalaman/shellcheck/releases/download/v{version}/shellcheck-v{version}.{os}.{arch}.tar.gz
+    path: shellcheck-v{version}/shellcheck
+    arch:
+      amd64: x86_64
+      arm64: aarch64
+    sha256:
+      darwin/amd64: c2c15e08df0e8fbc374c335b230a7ee958c313fa5714817a59aa59f1aa594f51
+      darwin/arm64: 339b930feb1ea764467013cc1f72d09cd6b869ebf1013296ba9055ab2ffbd26f
+      linux/amd64: b7af85e41cc99489dcc21d66c6d5f3685138f06d34651e6d34b42ec6d54fe6f6
+      linux/arm64: 68a8133197a50beb8803f8d42f9908d1af1c5540d4bb05fdfca8c1fa47decefc
   syft:
     version: 1.57.2
     url: https://github.com/anchore/syft/releases/download/v{version}/syft_{version}_{os}_{arch}.tar.gz
@@ -67,6 +143,15 @@ tools:
       darwin/arm64: 38afbcc03a9d9afac2d7572432fd2c435e051e03930582ea90f4710ffb515224
       linux/amd64: ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b
       linux/arm64: 8efe605309c98798e1ee0cffdcf8c05ca26819b4cd44c0b03650f1e963e9bdb6
+  tofu:
+    version: 1.12.6
+    url: https://github.com/opentofu/opentofu/releases/download/v{version}/tofu_{version}_{os}_{arch}.tar.gz
+    path: tofu
+    sha256:
+      darwin/amd64: 44bb1855f372f17f365fb94517906e78da5001da10f4c98de57a39bf982f3a92
+      darwin/arm64: f958ec5e511063be9feb180ca015a4cb7977566a9cf6a8550bba8c2a9b5aba74
+      linux/amd64: 50a6106fa4de523d09c87af85f3db1dd47535fc005727fdca6852146476b88ec
+      linux/arm64: 9bd0228a81bcd0c88f7045c74378f45a815779f19897191dff7d9efba9976b9e
   trivy:
     version: 0.77.0
     url: https://github.com/aquasecurity/trivy/releases/download/v{version}/trivy_{version}_{os}-{arch}.tar.gz
@@ -82,3 +167,10 @@ tools:
       darwin/arm64: 83a0ed9b360e31c07b9bdfed3dadea01136f83fbe3b7f6f57112b2aa033783c5
       linux/amd64: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
       linux/arm64: fd74c0251b136a68532f1cdbe38c3a52c2da1b4f11b0b81f643babfbc36ca595
+  vimto:
+    version: 0.4.0
+    url: https://github.com/lmb/vimto/releases/download/v{version}/vimto_{os}_{arch}
+    platforms: [linux/amd64, linux/arm64]
+    sha256:
+      linux/amd64: 641159b1af1a2250d3e8c192c518c527e4f8a7bf6445b4cf42bdef7ec8d97fe3
+      linux/arm64: ff3fbf20b576ce5513e7bbfcade857e801c27cf0d0735a1d0961bef2fcee48fb

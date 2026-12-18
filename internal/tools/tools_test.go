@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/klauspost/compress/zstd"
 )
 
 func tarGz(t *testing.T, files map[string]string) []byte {
@@ -190,5 +192,42 @@ func TestParseLock(t *testing.T) {
 	}
 	if _, err := ParseLock([]byte("tools:\n  x: {version: '1', url: u, extra: 1}\n")); err == nil {
 		t.Error("unknown field: want an error")
+	}
+}
+
+func TestInstallZstdAndPlatformArch(t *testing.T) {
+	var buf bytes.Buffer
+	zw, err := zstd.NewWriter(&buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tw := tar.NewWriter(zw)
+	if err := tw.WriteHeader(&tar.Header{Name: "w", Mode: 0o755, Size: 8, Typeflag: tar.TypeReg}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write([]byte("binary-w")); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	tzst := buf.Bytes()
+	srv := serve(t, map[string][]byte{"/w-Linux-aarch64.tar.zst": tzst, "/w-Darwin-arm64.tar.zst": tzst})
+	tool := &Tool{Version: "1", URL: srv.URL + "/w-{os}-{arch}.tar.zst", Path: "w",
+		OS:     map[string]string{"linux": "Linux", "darwin": "Darwin"},
+		Arch:   map[string]string{"arm64": "arm64", "linux/arm64": "aarch64"},
+		SHA256: map[string]string{"linux/arm64": sum(tzst), "darwin/arm64": sum(tzst)}}
+	for _, platform := range []string{"linux/arm64", "darwin/arm64"} {
+		in := &Installer{Lock: &Lock{Tools: map[string]*Tool{"w": tool}}, CacheDir: t.TempDir(), Platform: platform}
+		p, err := in.Install("w", t.TempDir())
+		if err != nil {
+			t.Fatalf("%s: %v", platform, err)
+		}
+		if got, err := os.ReadFile(p); err != nil || string(got) != "binary-w" {
+			t.Fatalf("%s: %q, %v", platform, got, err)
+		}
 	}
 }

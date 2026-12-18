@@ -337,7 +337,7 @@ func toolsCmd(args []string, stdout io.Writer) error {
 		fs := flag.NewFlagSet("tools pin", flag.ContinueOnError)
 		fs.SetOutput(io.Discard)
 		file := fs.String("file", "tools.lock", "")
-		platforms := fs.String("platforms", strings.Join(tools.DefaultPlatforms, ","), "")
+		platforms := fs.String("platforms", "", "")
 		if err := fs.Parse(args[1:]); err != nil || fs.NArg() == 0 {
 			return usageError{"tools pin [--file f] [--platforms p,...] <name>..."}
 		}
@@ -351,7 +351,11 @@ func toolsCmd(args []string, stdout io.Writer) error {
 		}
 		in := &tools.Installer{Lock: lock}
 		for _, name := range fs.Args() {
-			if err := in.Pin(name, strings.Split(*platforms, ",")); err != nil {
+			var only []string
+			if *platforms != "" {
+				only = strings.Split(*platforms, ",")
+			}
+			if err := in.Pin(name, only); err != nil {
 				return err
 			}
 			fmt.Fprintf(stdout, "pinned %s %s\n", name, lock.Tools[name].Version)
