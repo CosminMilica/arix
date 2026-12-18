@@ -98,7 +98,7 @@ func TestImages(t *testing.T) {
 	if pub.Image != "shop-agent" || !p.NeedsArtifacts(pub) || !slices.Equal(pub.Tools, ImageTools) {
 		t.Errorf("publish job: %+v", pub)
 	}
-	stages, err := p.Stages()
+	stages, err := p.Stages(testLock)
 	if err != nil {
 		t.Fatal(err)
 	}

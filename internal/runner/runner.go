@@ -151,6 +151,10 @@ func environ(j *plan.Job, root, binDir string) ([]string, error) {
 	set("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	set("ARIX_ROOT", abs)
 	set("ARIX_JOB", j.ID)
+	// setup-uv sets it in CI; here it makes uv pick the same Python.
+	if j.Setup.Python != "" && os.Getenv("UV_PYTHON") == "" {
+		set("UV_PYTHON", j.Setup.Python)
+	}
 	for k, v := range j.Env {
 		set(k, v)
 	}

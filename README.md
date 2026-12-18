@@ -46,8 +46,37 @@ jobs:
   publishes anything. Jobs see the version in `$ARIX_VERSION`, empty when the run releases nothing.
 - **Gate**: the last job puts every job's result in one table and fails unless every planned job passed.
   Make `arix / Gate` the required check.
+- **Caches**: Go, Node and Rust dependencies through their setup actions, the pinned tools per set of
+  versions, and image layers in the image's repository under a `buildcache-<arch>` tag.
 
-Each job runs `arix run <job>`, which works the same way on a laptop: `arix ci` runs the whole plan locally.
+## Running it locally
+
+Each job runs `arix run <job>`, which works the same way on a laptop. `arix ci` runs the jobs a pull request
+from this checkout would run, one after another in stage order, and prints the gate table:
+
+```sh
+arix ci                 # jobs whose files changed since this branch left origin's default branch, uncommitted files included
+arix ci --all           # every job
+arix ci --base <sha>    # jobs whose files changed since <sha>
+arix ci --stage check   # one stage
+arix ci --publish       # the publish and images stages too: it pushes to publish.registry
+```
+
+- The steps, services, `env` and pinned tools are the ones CI runs. The tools are checked against their
+  sha256 and kept in `~/.cache/arix` (`$ARIX_CACHE`).
+- The toolchains are the machine's own: arix warns when its Go or Node is not the version CI sets up for a
+  job, and points uv at the job's Python. Services need Docker.
+- The jobs share the checkout, so artifacts need no packing.
+
+## Moving a repository to arix
+
+1. Write `arix.yaml`: `arix doctor` lists the units arix finds; add the services and a job for each gate the
+   old workflows run. [docs/examples/ariguard.yaml](docs/examples/ariguard.yaml) covers a whole repository.
+2. Check it here: `arix plan`, then `arix ci --all`.
+3. Add the pipeline workflow next to the old ones, with `release: false` and without `publish`, so only the
+   old workflows publish while both run.
+4. Once it passes, make `arix / Gate` the required check, delete the old workflows and their composite
+   actions, then add `publish` and drop `release: false`.
 
 ## arix.yaml
 
@@ -176,7 +205,7 @@ uv workspace belong to the workspace's unit. The default steps of a unit:
 | `arix doctor` | validates `arix.yaml`, lists the units found |
 | `arix plan [--base <sha>]` | the jobs of a run; with `--base`, only those whose files changed |
 | `arix run <job>` | runs one job of the plan |
-| `arix ci [--base <sha>] [--publish] [--stage s]` | runs the whole plan here, stage by stage, and prints the gate table |
+| `arix ci [--base <sha> \| --all] [--publish] [--stage s]` | runs the plan here, stage by stage, and prints the gate table |
 | `arix image build <name> <platform>` | builds one platform of an image and pushes it by digest |
 | `arix image publish <name>` | merges its platforms, trivy gate, SBOMs, cosign signature and SBOM attestations |
 | `arix image tag <name>` | adds the image's other tags to the published digest |

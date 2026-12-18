@@ -40,4 +40,8 @@ agree, then the required check moves to arix and the old workflows are deleted i
 - P5: done. Charts are pushed, signed and attested; the release job checksums, signs and attests its
   assets before it tags; a release waits once in `publish.environment`. The ariguard example covers its
   release.yml.
+- P6: done. `arix ci` plans against the merge base with the default branch plus uncommitted files, warns
+  when the local Go or Node differs from CI and gives uv the job's Python; CI caches the pinned tools per
+  set of versions and image layers in the registry. The README covers running locally and moving a
+  repository to arix.
 - Limits: at most 256 jobs per stage matrix; four fixed stages, enough for ariguard's graph.

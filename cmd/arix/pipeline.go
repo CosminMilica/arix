@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/CosminMilica/arix"
@@ -50,8 +51,46 @@ func changedFiles(repo gitx.Repo, base string, stderr io.Writer) ([]string, erro
 	return files, nil
 }
 
+// localChanges are the files that differ from base, the merge base with origin's default branch unless
+// given, in the working tree: committed, staged, unstaged and untracked. nil (every job) with all.
+func localChanges(repo gitx.Repo, base string, all bool, stderr io.Writer) ([]string, error) {
+	if all {
+		return nil, nil
+	}
+	if base == "" {
+		def := "origin/main"
+		if ref, err := repo.Run("symbolic-ref", "--short", "refs/remotes/origin/HEAD"); err == nil {
+			def = strings.TrimSpace(ref)
+		}
+		mb, err := repo.Run("merge-base", "HEAD", def)
+		if err != nil {
+			return nil, fmt.Errorf("no merge base with %s to compare with: pass --base <sha> or --all", def)
+		}
+		base = strings.TrimSpace(mb)
+		fmt.Fprintf(stderr, "changes since %s, where this branch left %s\n", base[:min(len(base), 12)], def)
+	}
+	files := []string{}
+	for _, args := range [][]string{{"diff", "--name-only", base, "--"}, {"ls-files", "--others", "--exclude-standard"}} {
+		out, err := repo.Run(args...)
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range strings.Split(strings.TrimSpace(out), "\n") {
+			if f != "" && !slices.Contains(files, f) {
+				files = append(files, f)
+			}
+		}
+	}
+	slices.Sort(files)
+	return files, nil
+}
+
 type planFlags struct {
-	base    string
+	base string
+	// local plans this checkout as a pull request would: against the merge base with the default branch
+	// unless all is set, with the uncommitted files too.
+	local   bool
+	all     bool
 	publish bool
 	main    bool
 	// release takes the version from the commits; version forces one.
@@ -64,7 +103,12 @@ func buildPlan(dir string, repo gitx.Repo, f planFlags, stderr io.Writer) (*conf
 	if err != nil {
 		return nil, nil, err
 	}
-	changed, err := changedFiles(repo, f.base, stderr)
+	var changed []string
+	if f.local {
+		changed, err = localChanges(repo, f.base, f.all, stderr)
+	} else {
+		changed, err = changedFiles(repo, f.base, stderr)
+	}
 	if err != nil {
 		return nil, nil, err
 	}
@@ -128,7 +172,11 @@ func planCmd(dir string, repo gitx.Repo, args []string, stdout, stderr io.Writer
 		}
 	}
 	if *github {
-		stages, err := p.Stages()
+		lock, err := tools.ParseLock(arix.ToolsLock)
+		if err != nil {
+			return err
+		}
+		stages, err := p.Stages(lock)
 		if err != nil {
 			return err
 		}
@@ -320,16 +368,21 @@ func report(dir string, cfg *config.Config, p *plan.Plan, rs map[string]*runner.
 func ciCmd(dir string, repo gitx.Repo, args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("ci", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	var f planFlags
+	f := planFlags{local: true}
 	fs.StringVar(&f.base, "base", "", "")
+	fs.BoolVar(&f.all, "all", false, "")
 	fs.BoolVar(&f.publish, "publish", false, "")
 	only := fs.String("stage", "", "")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
-		return usageError{"ci [--base <sha>] [--publish] [--stage check|build|verify|publish|images]"}
+		return usageError{"ci [--base <sha> | --all] [--publish] [--stage check|build|verify|publish|images]"}
 	}
 	cfg, p, err := buildPlan(dir, repo, f, stderr)
 	if err != nil {
 		return err
+	}
+	if len(p.Jobs) == 0 {
+		fmt.Fprintln(stdout, "no job: nothing that a job covers changed; --all runs every job")
+		return nil
 	}
 	planPath := filepath.Join(defaultOut(dir, "plan"), "plan.json")
 	if err := writePlan(p, planPath); err != nil {
@@ -343,6 +396,7 @@ func ciCmd(dir string, repo gitx.Repo, args []string, stdout, stderr io.Writer) 
 	defer cancel()
 	results := map[string]*runner.Result{}
 	failedGroups := map[string]bool{}
+	warned := map[string]bool{}
 	var ran []plan.Job
 	for i := range p.Jobs {
 		j := &p.Jobs[i]
@@ -359,6 +413,7 @@ func ciCmd(dir string, repo gitx.Repo, args []string, stdout, stderr io.Writer) 
 			continue
 		}
 		fmt.Fprintf(stdout, "\n### %s (%s)\n", j.ID, j.Stage)
+		toolchainWarnings(dir, j, warned, stderr)
 		setJobEnv(j, p, planPath)
 		res, err := runner.Run(ctx, j, runner.Options{
 			Root: dir, OutDir: defaultOut(dir, j.ID), Tools: in, Stdout: stdout, Stderr: stderr,
