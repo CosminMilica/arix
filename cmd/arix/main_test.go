@@ -122,7 +122,7 @@ func TestEmbeddedLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range lock.Names() {
-		for _, p := range tools.DefaultPlatforms {
+		for _, p := range lock.Tools[name].Built() {
 			if lock.Tools[name].SHA256[p] == "" {
 				t.Errorf("%s has no sha256 for %s", name, p)
 			}

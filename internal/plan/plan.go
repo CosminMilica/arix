@@ -62,6 +62,8 @@ type Job struct {
 	// Registry is the registry the job logs in to; Image the image whose publish job this is.
 	Registry string `json:"registry,omitempty"`
 	Image    string `json:"image,omitempty"`
+	// History: the job's checkout has the whole history.
+	History bool `json:"history,omitempty"`
 
 	unit  *project.Unit
 	paths []string
@@ -162,17 +164,12 @@ func unitJob(root string, u *project.Unit, cfg *config.Config) (*Job, error) {
 		tools = d.Tools
 	}
 	setup := d.Setup
-	for _, l := range s.Setup {
-		if slices.Contains(config.Languages, l) {
-			ls, err := lang.SetupFor(root, u.Path, l)
-			if err != nil {
-				return nil, fmt.Errorf("unit %s: setup %s: %w", u.Path, l, err)
-			}
-			setup.Merge(ls)
-		} else {
-			tools = append(tools, l)
-		}
+	extra, more, err := resolveSetup(root, u.Path, s.Setup)
+	if err != nil {
+		return nil, fmt.Errorf("unit %s: %w", u.Path, err)
 	}
+	setup.Merge(extra)
+	tools = append(tools, more...)
 	services, err := resolveServices(cfg, s.Services, nil)
 	if err != nil {
 		return nil, err
@@ -217,12 +214,12 @@ func customJobs(root, repo, name string, j config.Job, units []project.Unit, cfg
 			return nil, fmt.Errorf("jobs.%s.for_each: %q matches no unit", name, j.ForEach)
 		}
 	}
-	for _, key := range slices.Sorted(maps.Keys(j.Matrix)) {
+	if len(j.Matrix.Rows) > 0 {
 		var next []instance
 		for _, in := range insts {
-			for _, v := range j.Matrix[key] {
+			for _, row := range j.Matrix.Rows {
 				vars := maps.Clone(in.vars)
-				vars[key] = v
+				maps.Copy(vars, row)
 				next = append(next, instance{unit: in.unit, vars: vars})
 			}
 		}
@@ -237,7 +234,7 @@ func customJobs(root, repo, name string, j config.Job, units []project.Unit, cfg
 			suffix = append(suffix, in.unit.ID)
 			shown = append(shown, in.unit.Path)
 		}
-		for _, key := range slices.Sorted(maps.Keys(j.Matrix)) {
+		for _, key := range j.Matrix.Keys {
 			suffix = append(suffix, in.vars[key])
 			shown = append(shown, in.vars[key])
 		}
@@ -259,18 +256,9 @@ func customJobs(root, repo, name string, j config.Job, units []project.Unit, cfg
 		if err != nil {
 			return nil, err
 		}
-		setup := lang.Setup{}
-		var tools []string
-		for _, s := range j.Setup {
-			if slices.Contains(config.Languages, s) {
-				ls, err := lang.SetupFor(root, dir, s)
-				if err != nil {
-					return nil, fmt.Errorf("jobs.%s: setup %s: %w", name, s, err)
-				}
-				setup.Merge(ls)
-			} else {
-				tools = append(tools, s)
-			}
+		setup, tools, err := resolveSetup(root, dir, j.Setup)
+		if err != nil {
+			return nil, fmt.Errorf("jobs.%s: %w", name, err)
 		}
 		var artifacts []string
 		for _, a := range j.Artifacts {
@@ -292,11 +280,36 @@ func customJobs(root, repo, name string, j config.Job, units []project.Unit, cfg
 			Artifacts: artifacts,
 			Summary:   x(j.Summary),
 			Group:     name,
+			History:   j.History,
 			unit:      in.unit,
 			paths:     j.Paths,
 		})
 	}
 	return jobs, nil
+}
+
+// resolveSetup splits setup entries into toolchains and tools of tools.lock. A toolchain is a language,
+// looked up from dir, or lang:subdir to look it up from another directory.
+func resolveSetup(root, dir string, entries []string) (lang.Setup, []string, error) {
+	var setup lang.Setup
+	var tools []string
+	for _, e := range entries {
+		l, sub, hasDir := strings.Cut(e, ":")
+		if !slices.Contains(config.Languages, l) {
+			tools = append(tools, e)
+			continue
+		}
+		from := dir
+		if hasDir {
+			from = path.Clean(sub)
+		}
+		ls, err := lang.SetupFor(root, from, l)
+		if err != nil {
+			return setup, nil, fmt.Errorf("setup %s: %w", e, err)
+		}
+		setup.Merge(ls)
+	}
+	return setup, tools, nil
 }
 
 func expand(s string, vars map[string]string) string {

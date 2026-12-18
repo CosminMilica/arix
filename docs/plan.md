@@ -35,4 +35,6 @@ agree, then the required check moves to arix and the old workflows are deleted i
   in as well.
 - P3: done. Images build per platform on native runners, are pushed by digest, then merged, gated by
   trivy, given SBOMs, signed and attested before their tags. The plan job computes the release version.
+- P4: done. Matrices as lists of combinations, `history`, `lang:dir` toolchains, `.tar.zst` tools and the
+  tools ariguard's gates use; [examples/ariguard.yaml](examples/ariguard.yaml) plans all 21 of its jobs.
 - Limits: at most 256 jobs per stage matrix; four fixed stages, enough for ariguard's graph.

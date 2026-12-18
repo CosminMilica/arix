@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/klauspost/compress/zstd"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -35,11 +36,22 @@ type Lock struct {
 type Tool struct {
 	Version string `yaml:"version"`
 	// URL and Path may use {version}, {os} and {arch}; Path is the binary inside the archive, empty for a bare binary.
-	URL    string            `yaml:"url"`
-	Path   string            `yaml:"path,omitempty"`
-	OS     map[string]string `yaml:"os,omitempty"`
-	Arch   map[string]string `yaml:"arch,omitempty"`
-	SHA256 map[string]string `yaml:"sha256"`
+	// OS and Arch rename the Go names; an Arch key may also be a whole platform, os/arch.
+	URL  string            `yaml:"url"`
+	Path string            `yaml:"path,omitempty"`
+	OS   map[string]string `yaml:"os,omitempty"`
+	Arch map[string]string `yaml:"arch,omitempty"`
+	// Platforms the tool is built for, when not every one of DefaultPlatforms.
+	Platforms []string          `yaml:"platforms,omitempty"`
+	SHA256    map[string]string `yaml:"sha256"`
+}
+
+// Built lists the platforms the tool is released for.
+func (t *Tool) Built() []string {
+	if len(t.Platforms) > 0 {
+		return t.Platforms
+	}
+	return DefaultPlatforms
 }
 
 var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -87,7 +99,9 @@ func (t *Tool) expand(s, platform string) string {
 	if v, ok := t.OS[goos]; ok {
 		goos = v
 	}
-	if v, ok := t.Arch[goarch]; ok {
+	if v, ok := t.Arch[platform]; ok {
+		goarch = v
+	} else if v, ok := t.Arch[goarch]; ok {
 		goarch = v
 	}
 	return strings.NewReplacer("{version}", t.Version, "{os}", goos, "{arch}", goarch).Replace(s)
@@ -131,6 +145,9 @@ func (in *Installer) Install(name, binDir string) (string, error) {
 	platform := in.Platform
 	if platform == "" {
 		platform = HostPlatform()
+	}
+	if !slices.Contains(t.Built(), platform) {
+		return "", fmt.Errorf("%s is only released for %s", name, strings.Join(t.Built(), ", "))
 	}
 	want, ok := t.SHA256[platform]
 	if !ok {
@@ -237,20 +254,14 @@ func extract(f *os.File, url, inner string, w io.Writer) error {
 			return err
 		}
 		defer gz.Close()
-		tr := tar.NewReader(gz)
-		for {
-			hdr, err := tr.Next()
-			if errors.Is(err, io.EOF) {
-				return fmt.Errorf("%s is not in %s", inner, url)
-			}
-			if err != nil {
-				return err
-			}
-			if path.Clean(hdr.Name) == inner && hdr.Typeflag == tar.TypeReg {
-				_, err := io.Copy(w, tr)
-				return err
-			}
+		return fromTar(tar.NewReader(gz), url, inner, w)
+	case strings.HasSuffix(url, ".tar.zst"):
+		zr, err := zstd.NewReader(f)
+		if err != nil {
+			return err
 		}
+		defer zr.Close()
+		return fromTar(tar.NewReader(zr), url, inner, w)
 	case strings.HasSuffix(url, ".zip"):
 		st, err := f.Stat()
 		if err != nil {
@@ -273,14 +284,34 @@ func extract(f *os.File, url, inner string, w io.Writer) error {
 		}
 		return fmt.Errorf("%s is not in %s", inner, url)
 	}
-	return fmt.Errorf("%s: unsupported archive (want .tar.gz, .tgz or .zip)", url)
+	return fmt.Errorf("%s: unsupported archive (want .tar.gz, .tgz, .tar.zst or .zip)", url)
 }
 
-// Pin downloads name for each platform and records the sha256 of each download in the lock.
+func fromTar(tr *tar.Reader, url, inner string, w io.Writer) error {
+	for {
+		hdr, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			return fmt.Errorf("%s is not in %s", inner, url)
+		}
+		if err != nil {
+			return err
+		}
+		if path.Clean(hdr.Name) == inner && hdr.Typeflag == tar.TypeReg {
+			_, err := io.Copy(w, tr)
+			return err
+		}
+	}
+}
+
+// Pin downloads name for each platform, by default every platform it is built for, and records the
+// sha256 of each download in the lock.
 func (in *Installer) Pin(name string, platforms []string) error {
 	t, err := in.Lock.Get(name)
 	if err != nil {
 		return err
+	}
+	if len(platforms) == 0 {
+		platforms = t.Built()
 	}
 	sums := map[string]string{}
 	for _, platform := range platforms {

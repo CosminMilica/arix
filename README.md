@@ -55,7 +55,7 @@ version: 1
 commits:
   types: [build, chore, ci, docs, feat, fix, perf, refactor, revert, style, test]  # default
   scope: "[^)]+"            # what goes inside the parentheses; default
-ignore: [examples]          # paths left out of unit detection
+ignore: [examples]          # paths left out of unit detection; [".", "*"] turns it off
 global: [go.work]           # files whose change runs every job, besides arix.yaml and .github/
 
 units:                      # a path or a glob; an exact path overrides a glob
@@ -79,7 +79,8 @@ jobs:
     for_each: services/*    # one job per matching unit: {name} and {path}
     dir: "{path}"
     services: [postgres]
-    setup: [go]             # toolchains (go, node, python, rust) and tools from tools.lock
+    setup: [go, rust:bpf, helm]   # toolchains (go, node, python, rust; lang:dir finds the version from dir)
+                                  # and tools from tools.lock
     run: go test -run '^TestRLS' ./tests/integration/...
   bpf:
     stage: build
@@ -88,11 +89,18 @@ jobs:
     paths: [bpf]                # run only when these change (default: always)
   kernel:
     needs: [bpf]
-    matrix: { kernel: ["6.1", "6.6"] }   # one job per value: {kernel}
+    matrix: { kernel: ["6.1", "6.6"] }   # one job per combination: {kernel}
     runner: ubuntu-latest
     timeout: 20
     run: make ci-kernel KERNEL={kernel}
     summary: "bin/verifier/{kernel}.md"  # markdown the job adds to the run summary
+  helm-install:
+    matrix:                     # or the combinations themselves
+      - { arch: amd64, runner: ubuntu-latest }
+      - { arch: arm64, runner: ubuntu-24.04-arm }
+    runner: "{runner}"
+    history: true               # check out the whole history, not the last commit
+    run: make ci-helm-install
 
 gate:
   summary: testdata/scripts/verifier-table.sh bin/verifier/*.json   # output added to the gate table
@@ -117,6 +125,10 @@ images:
 ```
 
 Quote a value with `{placeholder}` inside a YAML flow list: `artifacts: ["out/{arch}.txt"]`.
+[docs/examples/ariguard.yaml](docs/examples/ariguard.yaml) is a whole repository's CI as jobs.
+
+Tools in `tools.lock`: bpf-linker, buf, cargo-deny, cosign, gitleaks, golangci-lint, helm, kind, kubeconform,
+kubectl, ruff, shellcheck, syft, tofu, trivy, vimto (linux only).
 
 Images are published only from runs that are not pull requests:
 

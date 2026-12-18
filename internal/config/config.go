@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -98,21 +99,69 @@ func (s *Step) UnmarshalYAML(n *yaml.Node) error {
 
 // Job is a job of its own. {name}, {path} and the matrix keys are replaced in its strings.
 type Job struct {
-	Name      string              `yaml:"name"`
-	Stage     string              `yaml:"stage"`
-	Needs     []string            `yaml:"needs"`
-	ForEach   string              `yaml:"for_each"`
-	Matrix    map[string][]string `yaml:"matrix"`
-	Dir       string              `yaml:"dir"`
-	Run       string              `yaml:"run"`
-	Env       map[string]string   `yaml:"env"`
-	Services  []string            `yaml:"services"`
-	Setup     []string            `yaml:"setup"`
-	Runner    string              `yaml:"runner"`
-	Timeout   int                 `yaml:"timeout"`
-	Paths     []string            `yaml:"paths"`
-	Artifacts []string            `yaml:"artifacts"`
-	Summary   string              `yaml:"summary"`
+	Name      string            `yaml:"name"`
+	Stage     string            `yaml:"stage"`
+	Needs     []string          `yaml:"needs"`
+	ForEach   string            `yaml:"for_each"`
+	Matrix    Matrix            `yaml:"matrix"`
+	Dir       string            `yaml:"dir"`
+	Run       string            `yaml:"run"`
+	Env       map[string]string `yaml:"env"`
+	Services  []string          `yaml:"services"`
+	Setup     []string          `yaml:"setup"`
+	Runner    string            `yaml:"runner"`
+	Timeout   int               `yaml:"timeout"`
+	Paths     []string          `yaml:"paths"`
+	Artifacts []string          `yaml:"artifacts"`
+	Summary   string            `yaml:"summary"`
+	// History clones the whole history instead of the last commit.
+	History bool `yaml:"history"`
+}
+
+// Matrix is a job's variants: a map of keys to values, one job per combination, or a list of the
+// combinations themselves.
+type Matrix struct {
+	Keys []string
+	Rows []map[string]string
+}
+
+func (m *Matrix) UnmarshalYAML(n *yaml.Node) error {
+	var rows []map[string]string
+	if n.Kind == yaml.SequenceNode {
+		if err := n.Decode(&rows); err != nil {
+			return err
+		}
+	} else {
+		var values map[string][]string
+		if err := n.Decode(&values); err != nil {
+			return err
+		}
+		rows = []map[string]string{{}}
+		for _, k := range slices.Sorted(maps.Keys(values)) {
+			if len(values[k]) == 0 {
+				return fmt.Errorf("line %d: matrix.%s has no values", n.Line, k)
+			}
+			var next []map[string]string
+			for _, r := range rows {
+				for _, v := range values[k] {
+					c := maps.Clone(r)
+					c[k] = v
+					next = append(next, c)
+				}
+			}
+			rows = next
+		}
+	}
+	if len(rows) > 0 {
+		m.Keys = slices.Sorted(maps.Keys(rows[0]))
+	}
+	for _, r := range rows {
+		if !slices.Equal(slices.Sorted(maps.Keys(r)), m.Keys) {
+			return fmt.Errorf("line %d: every matrix entry needs the keys %s", n.Line, strings.Join(m.Keys, ", "))
+		}
+	}
+	m.Rows = rows
+	return nil
 }
 
 type Service struct {
@@ -277,9 +326,9 @@ func (c *Config) validate() error {
 				add("%s.for_each: %w", where, err)
 			}
 		}
-		for k, vs := range j.Matrix {
-			if !idName.MatchString(k) || len(vs) == 0 {
-				add("%s.matrix.%s: needs a lowercase key and at least one value", where, k)
+		for _, k := range j.Matrix.Keys {
+			if !idName.MatchString(k) {
+				add("%s.matrix.%s: keys are lowercase letters, digits and dashes", where, k)
 			}
 		}
 		for _, n := range j.Needs {

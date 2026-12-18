@@ -17,6 +17,7 @@ type GitHubJob struct {
 	Artifacts bool       `json:"artifacts"`
 	Registry  string     `json:"registry"`
 	Image     string     `json:"image"`
+	History   bool       `json:"history"`
 }
 
 // Stages is each stage's matrix as JSON, "[]" for an empty stage.
@@ -31,7 +32,7 @@ func (p *Plan) Stages() (map[string]string, error) {
 			}
 			jobs = append(jobs, GitHubJob{
 				ID: j.ID, Name: j.Name, Runner: j.Runner, Timeout: j.Timeout, Setup: j.Setup,
-				Download: p.NeedsArtifacts(j), Artifacts: len(j.Artifacts) > 0, Registry: j.Registry, Image: j.Image,
+				Download: p.NeedsArtifacts(j), Artifacts: len(j.Artifacts) > 0, Registry: j.Registry, Image: j.Image, History: j.History,
 			})
 		}
 		data, err := json.Marshal(jobs)
