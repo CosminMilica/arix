@@ -18,6 +18,7 @@ import (
 	"github.com/CosminMilica/arix/internal/detect"
 	"github.com/CosminMilica/arix/internal/gha"
 	"github.com/CosminMilica/arix/internal/gitx"
+	"github.com/CosminMilica/arix/internal/plan"
 	"github.com/CosminMilica/arix/internal/release"
 	"github.com/CosminMilica/arix/internal/tools"
 )
@@ -40,12 +41,15 @@ const usage = `usage: arix [-C dir] <command>
   image build <name> <platform>           build and push one platform of an image by digest
   image publish <name>                    merge its platforms, trivy gate, SBOMs, cosign signature
   image tag <name>                        add the image's tags to the published digest
+  chart publish <name>                    package, push and sign a chart at the release version
   commits check <range>                   every commit in range is a Conventional Commit
   commits title <title>                   a PR title is a Conventional Commit header
   commits next-version                    the next version from the commits since the last vX.Y.Z tag
   release version [--force X.Y.Z]         the version to release, checked; outputs version and sha
   release create --version X.Y.Z --target <sha> [files...]
                                           tag and publish the GitHub release
+  release assets                          the release's files, their checksums and the cosign signature
+  release publish                         tag and publish the plan's release with those files
   tools list                              the tools pinned in tools.lock
   tools install [--bin-dir dir] <name>... install pinned tools, checked against their sha256
   tools pin [--file f] [--platforms p,...] <name>...
@@ -93,7 +97,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 	case "commits":
 		return commitsCmd(dir, repo, rest, stdout, stderr)
 	case "release":
-		return releaseCmd(dir, repo, rest, stdout)
+		return releaseCmd(dir, repo, rest, stdout, stderr)
 	case "tools":
 		return toolsCmd(rest, stdout)
 	case "plan":
@@ -106,6 +110,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return ciCmd(dir, repo, rest, stdout, stderr)
 	case "image":
 		return imageCmd(dir, repo, rest, stdout, stderr)
+	case "chart":
+		return chartCmd(dir, repo, rest, stdout, stderr)
 	case "help", "-h", "--help":
 		fmt.Fprint(stdout, usage)
 		return nil
@@ -225,7 +231,7 @@ func commitsCmd(dir string, repo gitx.Repo, args []string, stdout, stderr io.Wri
 	}
 }
 
-func releaseCmd(dir string, repo gitx.Repo, args []string, stdout io.Writer) error {
+func releaseCmd(dir string, repo gitx.Repo, args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		return usageError{"release: missing subcommand"}
 	}
@@ -273,9 +279,58 @@ func releaseCmd(dir string, repo gitx.Repo, args []string, stdout io.Writer) err
 			return usageError{"release create needs --version X.Y.Z and --target <sha>"}
 		}
 		return release.Create(dir, *v, *target, fs.Args())
+	case "assets", "publish":
+		fs := flag.NewFlagSet("release "+args[0], flag.ContinueOnError)
+		fs.SetOutput(io.Discard)
+		planFile := fs.String("plan", "", "")
+		if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 {
+			return usageError{"release " + args[0] + " takes only --plan plan.json"}
+		}
+		p, _, err := loadPlan(dir, repo, *planFile, stderr)
+		if err != nil {
+			return err
+		}
+		if p.Version == "" {
+			return fmt.Errorf("the plan releases no version")
+		}
+		out := filepath.Join(dir, plan.ReleaseDir)
+		if args[0] == "assets" {
+			return releaseAssets(dir, p, out, stdout, stderr)
+		}
+		entries, err := os.ReadDir(out)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		var files []string
+		for _, e := range entries {
+			files = append(files, filepath.Join(plan.ReleaseDir, e.Name()))
+		}
+		return release.Create(dir, p.Version, p.SHA, files)
 	default:
 		return usageError{fmt.Sprintf("release: unknown subcommand %q", args[0])}
 	}
+}
+
+// releaseAssets gathers the release's files with their checksums and signs the checksums with cosign.
+func releaseAssets(dir string, p *plan.Plan, out string, stdout, stderr io.Writer) error {
+	names, err := release.Collect(dir, p.Assets, out)
+	if err != nil {
+		return err
+	}
+	if len(names) == 0 {
+		fmt.Fprintf(stdout, "v%s attaches no files\n", p.Version)
+		return nil
+	}
+	sums := filepath.Join(plan.ReleaseDir, release.Checksums)
+	cmd := exec.Command("cosign", "sign-blob", "--yes", "--bundle", sums+".sigstore.json", sums)
+	cmd.Dir = dir
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("cosign sign-blob: %w", err)
+	}
+	fmt.Fprintf(stdout, "v%s attaches %s\n", p.Version, strings.Join(names, ", "))
+	return gha.SetOutput("checksums", sums)
 }
 
 func cmpOr(s, fallback string) string {

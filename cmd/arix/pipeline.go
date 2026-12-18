@@ -140,6 +140,9 @@ func planCmd(dir string, repo gitx.Repo, args []string, stdout, stderr io.Writer
 		if err := gha.SetOutput("version", p.Version); err != nil {
 			return err
 		}
+		if err := gha.SetOutput("environment", p.Environment); err != nil {
+			return err
+		}
 	}
 	if p.Version != "" {
 		fmt.Fprintf(stdout, "release %s\n", p.Version)
@@ -193,11 +196,7 @@ func runCmd(dir string, repo gitx.Repo, args []string, stdout, stderr io.Writer)
 	if err != nil {
 		return err
 	}
-	j.Env = maps.Clone(j.Env)
-	if j.Env == nil {
-		j.Env = map[string]string{}
-	}
-	j.Env["ARIX_PLAN"] = planPath
+	setJobEnv(j, p, planPath)
 	if *out == "" {
 		*out = defaultOut(dir, j.ID)
 	}
@@ -218,6 +217,16 @@ func runCmd(dir string, repo gitx.Repo, args []string, stdout, stderr io.Writer)
 		return errFailed
 	}
 	return nil
+}
+
+// setJobEnv gives a job's steps the plan, for its own arix commands, and the version the run releases.
+func setJobEnv(j *plan.Job, p *plan.Plan, planPath string) {
+	j.Env = maps.Clone(j.Env)
+	if j.Env == nil {
+		j.Env = map[string]string{}
+	}
+	j.Env["ARIX_PLAN"] = planPath
+	j.Env["ARIX_VERSION"] = p.Version
 }
 
 // loadPlan reads the plan file, or $ARIX_PLAN, or plans here and writes the plan to a file that the
@@ -350,11 +359,7 @@ func ciCmd(dir string, repo gitx.Repo, args []string, stdout, stderr io.Writer) 
 			continue
 		}
 		fmt.Fprintf(stdout, "\n### %s (%s)\n", j.ID, j.Stage)
-		j.Env = maps.Clone(j.Env)
-		if j.Env == nil {
-			j.Env = map[string]string{}
-		}
-		j.Env["ARIX_PLAN"] = planPath
+		setJobEnv(j, p, planPath)
 		res, err := runner.Run(ctx, j, runner.Options{
 			Root: dir, OutDir: defaultOut(dir, j.ID), Tools: in, Stdout: stdout, Stderr: stderr,
 		})

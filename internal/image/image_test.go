@@ -194,3 +194,40 @@ func TestPublishNeedsEveryPlatform(t *testing.T) {
 		t.Errorf("missing platform: %v", err)
 	}
 }
+
+func TestPublishChart(t *testing.T) {
+	log := fakeTools(t)
+	bin := filepath.Dir(log)
+	helm := "#!/bin/bash\necho \"helm $*\" >> " + log + `
+case "$1" in
+  package) mkdir -p "$8" && touch "$8/$(basename "$2")-$4.tgz" ;;
+  push) echo "Pushed: x"; echo "Digest: sha256:` + strings.Repeat("ab", 32) + `" ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(bin, "helm"), []byte(helm), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	tl, _ := tool(t)
+	c := &plan.Chart{Name: "shop", Path: "deploy/helm/shop", Repo: "ghcr.io/o/charts"}
+	digest, err := tl.PublishChart(context.Background(), c, "1.2.0")
+	if err != nil || digest != "sha256:"+strings.Repeat("ab", 32) {
+		t.Fatalf("publish: %q, %v", digest, err)
+	}
+	want := []string{
+		"helm package deploy/helm/shop --version 1.2.0 --app-version 1.2.0 --destination .arix-charts",
+		"helm push .arix-charts/shop-1.2.0.tgz oci://ghcr.io/o/charts",
+		"cosign sign --yes ghcr.io/o/charts/shop@" + digest,
+	}
+	if got := calls(t, log); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("calls:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	out, _ := os.ReadFile(os.Getenv("GITHUB_OUTPUT"))
+	if !strings.Contains(string(out), "ghcr.io/o/charts/shop") {
+		t.Errorf("outputs: %s", out)
+	}
+
+	other := &plan.Chart{Name: "other", Path: "deploy/helm/shop", Repo: "ghcr.io/o/charts"}
+	if _, err := tl.PublishChart(context.Background(), other, "1.2.0"); err == nil || !strings.Contains(err.Error(), "named other") {
+		t.Errorf("chart name mismatch: %v", err)
+	}
+}

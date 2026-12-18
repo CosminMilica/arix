@@ -46,6 +46,7 @@ type Config struct {
 	Gate     Gate               `yaml:"gate"`
 	Publish  Publish            `yaml:"publish"`
 	Images   map[string]Image   `yaml:"images"`
+	Charts   map[string]Chart   `yaml:"charts"`
 }
 
 type Commits struct {
@@ -183,6 +184,15 @@ type Publish struct {
 	Tags        []string `yaml:"tags"`
 	ReleaseTags []string `yaml:"release_tags"`
 	ReleaseOnly bool     `yaml:"release_only"`
+	// Environment is the GitHub environment a release waits in for approval.
+	Environment string `yaml:"environment"`
+	// Assets are files the release attaches, from the artifacts of the jobs that leave them.
+	Assets []string `yaml:"assets"`
+}
+
+// Chart is a Helm chart pushed to <registry>/charts on a release.
+type Chart struct {
+	Path string `yaml:"path"`
 }
 
 type Image struct {
@@ -369,6 +379,19 @@ func (c *Config) validateImages() []error {
 	for _, t := range slices.Concat(p.Tags, p.ReleaseTags) {
 		if !tagName.MatchString(t) {
 			add("publish: %q is not a valid image tag", t)
+		}
+	}
+	for _, a := range p.Assets {
+		if _, err := path.Match(a, ""); err != nil || !cleanPath(a) {
+			add("publish.assets: %q must be a clean path or glob inside the repository", a)
+		}
+	}
+	for name, ch := range c.Charts {
+		if !imageName.MatchString(name) {
+			add("charts.%s: the name must be a lowercase chart name", name)
+		}
+		if !cleanPath(ch.Path) {
+			add("charts.%s.path: must be the chart's directory inside the repository", name)
 		}
 	}
 	for name, img := range c.Images {
