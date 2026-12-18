@@ -94,6 +94,7 @@ func TestBuild(t *testing.T) {
 	for _, want := range []string{
 		"--platform linux/arm64 --file svc/api/Dockerfile --provenance=false --sbom=false",
 		"--output type=image,name=ghcr.io/o/shop-api,push-by-digest=true,name-canonical=true,push=true,oci-mediatypes=true",
+		"--cache-from type=registry,ref=ghcr.io/o/shop-api:buildcache-arm64 --cache-to type=registry,ref=ghcr.io/o/shop-api:buildcache-arm64,mode=max,",
 		"--build-context shared=shared --build-arg SERVICE=api --label org.opencontainers.image.revision=abc svc/api",
 	} {
 		if !strings.Contains(c[2], want) {

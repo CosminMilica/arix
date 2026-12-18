@@ -135,9 +135,15 @@ jobs:
           TOKEN: ${{ github.token }}
           ACTOR: ${{ github.actor }}
         run: printf '%s' "$TOKEN" | docker login "$REGISTRY" --username "$ACTOR" --password-stdin
+      - if: matrix.job.tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/arix-cache/tools
+          key: arix-tools-${{ runner.os }}-${{ runner.arch }}-${{ matrix.job.tools }}
       - id: run
         env:
           ID: ${{ matrix.job.id }}
+          ARIX_CACHE: ${{ runner.temp }}/arix-cache
         run: |
           arix run --plan "$RUNNER_TEMP/arix-plan/plan.json" --out "$RUNNER_TEMP/arix-out" \
             --artifacts-in "$RUNNER_TEMP/arix-in" "$ID"

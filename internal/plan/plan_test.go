@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/CosminMilica/arix/internal/config"
+	"github.com/CosminMilica/arix/internal/tools"
 )
 
 func repo(t *testing.T, files map[string]string) string {
@@ -188,7 +189,7 @@ func TestStagesAndRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stages, err := p.Stages()
+	stages, err := p.Stages(testLock)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,11 +277,25 @@ jobs:
 	if j.Setup.Go != "go.mod" || j.Setup.Rust != "bpf" || j.Setup.Python != "3.12" || !slices.Equal(j.Tools, []string{"helm"}) {
 		t.Errorf("setup %+v, tools %v", j.Setup, j.Tools)
 	}
-	stages, err := p.Stages()
+	stages, err := p.Stages(testLock)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(stages["verify"], `"history":true`) {
 		t.Errorf("matrix: %s", stages["verify"])
 	}
+
+	key := toolsKey(testLock, []string{"helm"})
+	if len(key) != 16 || !strings.Contains(stages["verify"], `"tools":"`+key+`"`) {
+		t.Errorf("tools key %q, matrix: %s", key, stages["verify"])
+	}
+	if toolsKey(testLock, nil) != "" || toolsKey(testLock, []string{"a", "helm"}) != toolsKey(testLock, []string{"helm", "a"}) {
+		t.Error("the tools key depends on the order of the tools, or is set without tools")
+	}
+	bumped := &tools.Lock{Tools: map[string]*tools.Tool{"helm": {Version: "9.9.9"}}}
+	if toolsKey(bumped, []string{"helm"}) == key {
+		t.Error("the tools key does not change with a version")
+	}
 }
+
+var testLock = &tools.Lock{Tools: map[string]*tools.Tool{"helm": {Version: "3.22.1"}}}

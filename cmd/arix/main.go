@@ -36,8 +36,9 @@ const usage = `usage: arix [-C dir] <command>
                                           run one job of the plan
   gate --plan f --results dir [--artifacts-in dir]
                                           the table of every job's result; fails unless all passed
-  ci [--base <sha>] [--publish] [--stage s]
-                                          run the whole plan here, stage by stage
+  ci [--base <sha> | --all] [--publish] [--stage s]
+                                          run the plan here, stage by stage: the jobs whose files changed
+                                          since this branch left the default branch, every job with --all
   image build <name> <platform>           build and push one platform of an image by digest
   image publish <name>                    merge its platforms, trivy gate, SBOMs, cosign signature
   image tag <name>                        add the image's tags to the published digest

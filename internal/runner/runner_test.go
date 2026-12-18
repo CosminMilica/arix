@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/CosminMilica/arix/internal/lang"
 	"github.com/CosminMilica/arix/internal/plan"
 )
 
@@ -28,6 +29,7 @@ func opts(t *testing.T, root string) (Options, *bytes.Buffer) {
 	t.Helper()
 	t.Setenv("GITHUB_ACTIONS", "")
 	t.Setenv("GITHUB_STEP_SUMMARY", "")
+	t.Setenv("UV_PYTHON", "")
 	var out bytes.Buffer
 	return Options{Root: root, OutDir: t.TempDir(), Tools: &fakeTools{}, Stdout: &out, Stderr: &out}, &out
 }
@@ -40,9 +42,10 @@ func TestRun(t *testing.T) {
 	j := &plan.Job{
 		ID: "check-unit", Name: "check unit", Stage: "check", Dir: "unit",
 		Env:   map[string]string{"GREETING": "hi"},
+		Setup: lang.Setup{Python: "3.13"},
 		Tools: []string{"lint"},
 		Steps: []plan.Step{
-			{Name: "env", Run: `test "$GREETING" = hi && test "$ARIX_JOB" = check-unit && test "$(basename "$PWD")" = unit && lint`},
+			{Name: "env", Run: `test "$GREETING" = hi && test "$ARIX_JOB" = check-unit && test "$UV_PYTHON" = 3.13 && test "$(basename "$PWD")" = unit && lint`},
 			{Name: "fails", Run: "false"},
 			{Name: "still runs", Run: "mkdir -p ../bin/sub && echo built > ../bin/sub/out.txt && echo '| a |' > ../summary.md"},
 		},

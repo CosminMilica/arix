@@ -87,6 +87,7 @@ func flags(name string, m map[string]string) []string {
 }
 
 // Build pushes the image for one platform by digest only, and records the digest for the publish job.
+// Its layers are cached in the image's repository, under a buildcache tag per architecture.
 func (t *Tool) Build(ctx context.Context, img *plan.Image, platform string) error {
 	if !slices.Contains(img.Platforms, platform) {
 		return fmt.Errorf("image %s is not built for %s", img.Name, platform)
@@ -102,9 +103,12 @@ func (t *Tool) Build(ctx context.Context, img *plan.Image, platform string) erro
 	}
 	meta.Close()
 	defer os.Remove(meta.Name())
+	cache := img.Repo + ":buildcache-" + plan.Arch(platform)
 	args := []string{"buildx", "build", "--builder", Builder, "--platform", platform, "--file", img.File,
 		"--provenance=false", "--sbom=false", "--metadata-file", meta.Name(),
-		"--output", "type=image,name=" + img.Repo + ",push-by-digest=true,name-canonical=true,push=true,oci-mediatypes=true"}
+		"--output", "type=image,name=" + img.Repo + ",push-by-digest=true,name-canonical=true,push=true,oci-mediatypes=true",
+		"--cache-from", "type=registry,ref=" + cache,
+		"--cache-to", "type=registry,ref=" + cache + ",mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true"}
 	args = append(args, flags("--build-context", img.Contexts)...)
 	args = append(args, flags("--build-arg", img.Args)...)
 	args = append(args, flags("--label", img.Labels)...)
