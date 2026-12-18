@@ -15,6 +15,14 @@ tools:
       darwin/arm64: fe67d82a10d8597a3549364cb733a3f9cc1bfff9031b7ae46384a9f2a72090c3
       linux/amd64: 9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f
       linux/arm64: 995c82be0defc7a025cae49a2aa2644ce8245c9a3318fc4103907c6a285e8c7d
+  cosign:
+    version: 3.1.6
+    url: https://github.com/sigstore/cosign/releases/download/v{version}/cosign-{os}-{arch}
+    sha256:
+      darwin/amd64: a91eebd5824c1d40a2f3fb730a65f470ec0acf99e5c63dc7b79c322eeb9b5549
+      darwin/arm64: 0ce6045c42e9f21427b3a8b70d54b130ca35cdd88a38358cc303fc6fec7366ba
+      linux/amd64: 318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6
+      linux/arm64: bbb2ebc765f483cf9fac42da8763dddc2b55b350ee12ea0c44a520a6d6d52334
   gitleaks:
     version: 8.30.1
     url: https://github.com/gitleaks/gitleaks/releases/download/v{version}/gitleaks_{version}_{os}_{arch}.tar.gz
@@ -50,3 +58,27 @@ tools:
       darwin/arm64: 118f7121aa838785672bf612487f755a89108bb5f44e0f3df96c5967a72614f9
       linux/amd64: 85e76bbb60e708a22624b31efb227e8bdaa6978177b93c146d352de4caf37ba1
       linux/arm64: 650d5991fea0baf8a5ee17672a3b20c45ac238ac85fa09077d66ef0cec31cdcf
+  syft:
+    version: 1.57.2
+    url: https://github.com/anchore/syft/releases/download/v{version}/syft_{version}_{os}_{arch}.tar.gz
+    path: syft
+    sha256:
+      darwin/amd64: 73c6100bc43fbcc1c99aed3428d859c6289c4076be7e296dde7e427324c15908
+      darwin/arm64: 38afbcc03a9d9afac2d7572432fd2c435e051e03930582ea90f4710ffb515224
+      linux/amd64: ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b
+      linux/arm64: 8efe605309c98798e1ee0cffdcf8c05ca26819b4cd44c0b03650f1e963e9bdb6
+  trivy:
+    version: 0.77.0
+    url: https://github.com/aquasecurity/trivy/releases/download/v{version}/trivy_{version}_{os}-{arch}.tar.gz
+    path: trivy
+    os:
+      darwin: macOS
+      linux: Linux
+    arch:
+      amd64: 64bit
+      arm64: ARM64
+    sha256:
+      darwin/amd64: 80418b41b3371b2013a28d438f6051e0d430ba6619a71efb4bcb423b367fdfd7
+      darwin/arm64: 83a0ed9b360e31c07b9bdfed3dadea01136f83fbe3b7f6f57112b2aa033783c5
+      linux/amd64: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+      linux/arm64: fd74c0251b136a68532f1cdbe38c3a52c2da1b4f11b0b81f643babfbc36ca595

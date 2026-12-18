@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="logo.png">
-    <img src="logo-light.png" alt="arix" width="440">
+    <img src="logo-light.png" alt="arix" width="480">
   </picture>
 </p>
 
@@ -27,13 +27,20 @@ concurrency:
 jobs:
   arix:
     uses: CosminMilica/arix/.github/workflows/pipeline.yml@<sha> # vX.Y.Z
+    permissions:
+      contents: read
+      packages: write       # the next three only for images
+      id-token: write
+      attestations: write
 ```
 
 - **Plan**: arix lists the jobs once: a check job per unit and the jobs of `arix.yaml`. On a pull request
   only the jobs whose files changed run, with the jobs they need; a change to `arix.yaml` or `.github/` runs
   everything. Pull requests leave out the publish stage.
-- **Stages**: `check → build → verify → publish`, each a matrix of its jobs. A stage starts when the one
-  before it passed.
+- **Stages**: `check → build → verify → publish → images`, each a matrix of its jobs. A stage starts when
+  the one before it passed. Only the publish and images jobs get the write permissions.
+- **Release**: on the default branch, a feat, fix, perf, revert or breaking change since the last `vX.Y.Z`
+  tag makes the run a release of the next version; the `version` input forces one.
 - **Gate**: the last job puts every job's result in one table and fails unless every planned job passed.
   Make `arix / Gate` the required check.
 
@@ -89,9 +96,42 @@ jobs:
 
 gate:
   summary: testdata/scripts/verifier-table.sh bin/verifier/*.json   # output added to the gate table
+
+publish:
+  registry: ghcr.io/cosminmilica        # default: ghcr.io/<owner>
+  platforms: [linux/amd64, linux/arm64] # default
+  tags: [edge]                          # on every run on the default branch
+  release_tags: [latest]                # on a release, besides X.Y.Z and X.Y
+  release_only: false                   # true: build the images only when the run releases
+
+images:
+  shop-{name}:
+    for_each: services/*
+    context: "{path}"                   # default .
+    file: "{path}/Dockerfile"           # default <context>/Dockerfile, from the repository root
+    contexts: { packages: packages }    # extra build contexts
+    args: { SERVICE: "{name}" }
+  ariguard-agent:
+    file: deploy/docker/Dockerfile
+    needs: [bpf]                        # their artifacts are in the build context
 ```
 
 Quote a value with `{placeholder}` inside a YAML flow list: `artifacts: ["out/{arch}.txt"]`.
+
+Images are published only from runs that are not pull requests:
+
+1. **publish**: each platform is built on its own runner (`ubuntu-latest`, `ubuntu-24.04-arm`), without
+   emulation, and pushed by digest, with no tag.
+2. **images**: the platforms are merged into one image tagged `sha-<short>`. trivy fails it on a fixable
+   critical vulnerability; syft writes an SBOM per platform; cosign signs it and attests each SBOM; GitHub
+   attests its build provenance. Only then it gets its other tags, each checked to point at that digest.
+
+```sh
+cosign verify ghcr.io/cosminmilica/shop-api:1.4.2 \
+  --certificate-identity-regexp 'https://github.com/CosminMilica/arix/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+gh attestation verify oci://ghcr.io/cosminmilica/shop-api:1.4.2 --owner CosminMilica
+```
 
 Units are found from `go.mod`, `Cargo.toml`, `pyproject.toml` and `package.json`; members of a Cargo, npm or
 uv workspace belong to the workspace's unit. The default steps of a unit:
@@ -110,7 +150,10 @@ uv workspace belong to the workspace's unit. The default steps of a unit:
 | `arix doctor` | validates `arix.yaml`, lists the units found |
 | `arix plan [--base <sha>]` | the jobs of a run; with `--base`, only those whose files changed |
 | `arix run <job>` | runs one job of the plan |
-| `arix ci [--base <sha>] [--stage s]` | runs the whole plan here, stage by stage, and prints the gate table |
+| `arix ci [--base <sha>] [--publish] [--stage s]` | runs the whole plan here, stage by stage, and prints the gate table |
+| `arix image build <name> <platform>` | builds one platform of an image and pushes it by digest |
+| `arix image publish <name>` | merges its platforms, trivy gate, SBOMs, cosign signature and SBOM attestations |
+| `arix image tag <name>` | adds the image's other tags to the published digest |
 | `arix gate --plan f --results dir` | the gate table of a run's results |
 | `arix commits check <range>` | every non-merge commit in range is a Conventional Commit |
 | `arix commits title <title>` | a PR title is a Conventional Commit header |

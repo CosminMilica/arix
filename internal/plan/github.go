@@ -3,7 +3,6 @@ package plan
 import (
 	"encoding/json"
 
-	"github.com/CosminMilica/arix/internal/config"
 	"github.com/CosminMilica/arix/internal/lang"
 )
 
@@ -16,12 +15,14 @@ type GitHubJob struct {
 	Setup     lang.Setup `json:"setup"`
 	Download  bool       `json:"download"`
 	Artifacts bool       `json:"artifacts"`
+	Registry  string     `json:"registry"`
+	Image     string     `json:"image"`
 }
 
 // Stages is each stage's matrix as JSON, "[]" for an empty stage.
 func (p *Plan) Stages() (map[string]string, error) {
 	out := map[string]string{}
-	for _, stage := range config.Stages {
+	for _, stage := range Stages {
 		jobs := []GitHubJob{}
 		for i := range p.Jobs {
 			j := &p.Jobs[i]
@@ -30,7 +31,7 @@ func (p *Plan) Stages() (map[string]string, error) {
 			}
 			jobs = append(jobs, GitHubJob{
 				ID: j.ID, Name: j.Name, Runner: j.Runner, Timeout: j.Timeout, Setup: j.Setup,
-				Download: p.NeedsArtifacts(j), Artifacts: len(j.Artifacts) > 0,
+				Download: p.NeedsArtifacts(j), Artifacts: len(j.Artifacts) > 0, Registry: j.Registry, Image: j.Image,
 			})
 		}
 		data, err := json.Marshal(jobs)

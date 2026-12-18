@@ -23,7 +23,23 @@ var StepKinds = []string{"install", "lint", "build", "test", "audit"}
 type Plan struct {
 	// Changed lists the files the selection was made from; nil means every job was selected.
 	Changed []string `json:"changed"`
-	Jobs    []Job    `json:"jobs"`
+	// Version is the version this run releases, empty when it releases nothing.
+	Version string  `json:"version,omitempty"`
+	SHA     string  `json:"sha,omitempty"`
+	Jobs    []Job   `json:"jobs"`
+	Images  []Image `json:"images,omitempty"`
+}
+
+type Options struct {
+	// Publish keeps the publish and images stages.
+	Publish bool
+	Version string
+	// Main is a run on the default branch: images get publish.tags.
+	Main bool
+	SHA  string
+	// Owner names the default registry, ghcr.io/<owner>; Source is the repository URL images are labelled with.
+	Owner  string
+	Source string
 }
 
 type Job struct {
@@ -43,6 +59,9 @@ type Job struct {
 	Summary   string            `json:"summary,omitempty"`
 	// Group is the arix.yaml job this one comes from; needs name groups.
 	Group string `json:"group,omitempty"`
+	// Registry is the registry the job logs in to; Image the image whose publish job this is.
+	Registry string `json:"registry,omitempty"`
+	Image    string `json:"image,omitempty"`
 
 	unit  *project.Unit
 	paths []string
@@ -66,7 +85,7 @@ var AlwaysGlobal = []string{config.FileName, ".github"}
 
 // Build makes the plan of the repository at root. changed is the list of changed files, or nil to run
 // every job.
-func Build(root string, cfg *config.Config, changed []string) (*Plan, error) {
+func Build(root string, cfg *config.Config, changed []string, o Options) (*Plan, error) {
 	units, err := project.Resolve(root, cfg)
 	if err != nil {
 		return nil, err
@@ -90,15 +109,22 @@ func Build(root string, cfg *config.Config, changed []string) (*Plan, error) {
 		}
 		jobs = append(jobs, js...)
 	}
-	if err := uniqueIDs(jobs); err != nil {
+	p := &Plan{Changed: changed, Version: o.Version, SHA: o.SHA, Jobs: jobs}
+	if o.Publish {
+		if err := buildImages(p, cfg, units, repo, o); err != nil {
+			return nil, err
+		}
+	} else {
+		p.Jobs = slices.DeleteFunc(p.Jobs, func(j Job) bool { return j.Stage == "publish" })
+	}
+	if err := uniqueIDs(p.Jobs); err != nil {
 		return nil, err
 	}
-	p := &Plan{Changed: changed, Jobs: jobs}
 	if changed != nil {
-		p.Jobs = selectJobs(jobs, units, changed, cfg.Global)
+		p.Jobs = selectJobs(p.Jobs, units, changed, cfg.Global)
 	}
 	sort.SliceStable(p.Jobs, func(a, b int) bool {
-		return config.StageIndex(p.Jobs[a].Stage) < config.StageIndex(p.Jobs[b].Stage)
+		return StageIndex(p.Jobs[a].Stage) < StageIndex(p.Jobs[b].Stage)
 	})
 	return p, nil
 }
@@ -186,13 +212,7 @@ type instance struct {
 func customJobs(root, repo, name string, j config.Job, units []project.Unit, cfg *config.Config) ([]Job, error) {
 	insts := []instance{{vars: map[string]string{}}}
 	if j.ForEach != "" {
-		insts = nil
-		for i := range units {
-			if ok, _ := path.Match(j.ForEach, units[i].Path); ok {
-				u := &units[i]
-				insts = append(insts, instance{unit: u, vars: map[string]string{"name": u.Name(repo), "path": u.Path}})
-			}
-		}
+		insts = unitInstances(j.ForEach, units, repo)
 		if len(insts) == 0 {
 			return nil, fmt.Errorf("jobs.%s.for_each: %q matches no unit", name, j.ForEach)
 		}

@@ -6,19 +6,23 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"slices"
+	"regexp"
 	"strings"
 
 	"github.com/CosminMilica/arix"
+	"github.com/CosminMilica/arix/internal/commits"
 	"github.com/CosminMilica/arix/internal/config"
 	"github.com/CosminMilica/arix/internal/gate"
 	"github.com/CosminMilica/arix/internal/gha"
 	"github.com/CosminMilica/arix/internal/gitx"
+	"github.com/CosminMilica/arix/internal/image"
 	"github.com/CosminMilica/arix/internal/plan"
+	"github.com/CosminMilica/arix/internal/release"
 	"github.com/CosminMilica/arix/internal/runner"
 	"github.com/CosminMilica/arix/internal/tools"
 )
@@ -46,42 +50,80 @@ func changedFiles(repo gitx.Repo, base string, stderr io.Writer) ([]string, erro
 	return files, nil
 }
 
-func buildPlan(dir string, repo gitx.Repo, base string, stderr io.Writer) (*config.Config, *plan.Plan, error) {
+type planFlags struct {
+	base    string
+	publish bool
+	main    bool
+	// release takes the version from the commits; version forces one.
+	release bool
+	version string
+}
+
+func buildPlan(dir string, repo gitx.Repo, f planFlags, stderr io.Writer) (*config.Config, *plan.Plan, error) {
 	cfg, err := config.Load(dir)
 	if err != nil {
 		return nil, nil, err
 	}
-	changed, err := changedFiles(repo, base, stderr)
+	changed, err := changedFiles(repo, f.base, stderr)
 	if err != nil {
 		return nil, nil, err
 	}
-	p, err := plan.Build(dir, cfg, changed)
+	o := plan.Options{Publish: f.publish, Main: f.main}
+	if sha, err := repo.Run("rev-parse", "HEAD"); err == nil {
+		o.SHA = strings.TrimSpace(sha)
+	}
+	o.Owner, o.Source = repoIdentity(repo)
+	if f.release || f.version != "" {
+		r, err := commits.NewRules(cfg.Commits)
+		if err != nil {
+			return nil, nil, err
+		}
+		if o.Version, err = release.Version(repo, r, f.version); err != nil {
+			return nil, nil, err
+		}
+	}
+	p, err := plan.Build(dir, cfg, changed, o)
 	return cfg, p, err
+}
+
+var githubRemote = regexp.MustCompile(`github\.com[:/]([^/]+)/([^/]+?)(\.git)?$`)
+
+// repoIdentity is the repository's owner and URL, from the Actions environment or the origin remote.
+func repoIdentity(repo gitx.Repo) (owner, source string) {
+	if r := os.Getenv("GITHUB_REPOSITORY"); r != "" {
+		return os.Getenv("GITHUB_REPOSITORY_OWNER"), cmpOr(os.Getenv("GITHUB_SERVER_URL"), "https://github.com") + "/" + r
+	}
+	url, err := repo.Run("remote", "get-url", "origin")
+	if err != nil {
+		return "", ""
+	}
+	m := githubRemote.FindStringSubmatch(strings.TrimSpace(url))
+	if m == nil {
+		return "", ""
+	}
+	return m[1], "https://github.com/" + m[1] + "/" + m[2]
 }
 
 func planCmd(dir string, repo gitx.Repo, args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("plan", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	base := fs.String("base", "", "")
+	var f planFlags
+	fs.StringVar(&f.base, "base", "", "")
+	fs.BoolVar(&f.publish, "publish", true, "")
+	fs.BoolVar(&f.main, "main", false, "")
+	fs.BoolVar(&f.release, "release", false, "")
+	fs.StringVar(&f.version, "version", "", "")
 	out := fs.String("out", "", "")
 	github := fs.Bool("github", false, "")
-	publish := fs.Bool("publish", true, "")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
-		return usageError{"plan [--base <sha>] [--publish=false] [--out plan.json] [--github]"}
+		return usageError{"plan [--base <sha>] [--publish=false] [--main] [--release] [--version X.Y.Z] [--out plan.json] [--github]"}
 	}
-	_, p, err := buildPlan(dir, repo, *base, stderr)
+	_, p, err := buildPlan(dir, repo, f, stderr)
 	if err != nil {
 		return err
 	}
-	if !*publish {
-		p.Jobs = slices.DeleteFunc(p.Jobs, func(j plan.Job) bool { return j.Stage == "publish" })
-	}
 	if *out != "" {
-		data, err := json.MarshalIndent(p, "", "  ")
-		if err != nil {
-			return err
-		}
-		if err := os.WriteFile(*out, append(data, '\n'), 0o644); err != nil {
+		if err := writePlan(p, *out); err != nil {
 			return err
 		}
 	}
@@ -90,14 +132,20 @@ func planCmd(dir string, repo gitx.Repo, args []string, stdout, stderr io.Writer
 		if err != nil {
 			return err
 		}
-		for _, stage := range config.Stages {
+		for _, stage := range plan.Stages {
 			if err := gha.SetOutput(stage, stages[stage]); err != nil {
 				return err
 			}
 		}
+		if err := gha.SetOutput("version", p.Version); err != nil {
+			return err
+		}
+	}
+	if p.Version != "" {
+		fmt.Fprintf(stdout, "release %s\n", p.Version)
 	}
 	if p.Changed != nil {
-		fmt.Fprintf(stdout, "%d files changed since %s\n", len(p.Changed), *base)
+		fmt.Fprintf(stdout, "%d files changed since %s\n", len(p.Changed), f.base)
 	}
 	for _, j := range p.Jobs {
 		fmt.Fprintf(stdout, "%-8s %-40s %s\n", j.Stage, j.ID, j.Name)
@@ -137,13 +185,7 @@ func runCmd(dir string, repo gitx.Repo, args []string, stdout, stderr io.Writer)
 	if err := fs.Parse(args); err != nil || fs.NArg() != 1 {
 		return usageError{"run [--plan plan.json] [--out dir] [--artifacts-in dir] <job>"}
 	}
-	var p *plan.Plan
-	var err error
-	if *planFile != "" {
-		p, err = plan.Read(*planFile)
-	} else {
-		_, p, err = buildPlan(dir, repo, "", stderr)
-	}
+	p, planPath, err := loadPlan(dir, repo, *planFile, stderr)
 	if err != nil {
 		return err
 	}
@@ -151,6 +193,11 @@ func runCmd(dir string, repo gitx.Repo, args []string, stdout, stderr io.Writer)
 	if err != nil {
 		return err
 	}
+	j.Env = maps.Clone(j.Env)
+	if j.Env == nil {
+		j.Env = map[string]string{}
+	}
+	j.Env["ARIX_PLAN"] = planPath
 	if *out == "" {
 		*out = defaultOut(dir, j.ID)
 	}
@@ -171,6 +218,39 @@ func runCmd(dir string, repo gitx.Repo, args []string, stdout, stderr io.Writer)
 		return errFailed
 	}
 	return nil
+}
+
+// loadPlan reads the plan file, or $ARIX_PLAN, or plans here and writes the plan to a file that the
+// job's own arix commands read.
+func loadPlan(dir string, repo gitx.Repo, file string, stderr io.Writer) (*plan.Plan, string, error) {
+	if file == "" {
+		file = os.Getenv("ARIX_PLAN")
+	}
+	if file != "" {
+		abs, err := filepath.Abs(file)
+		if err != nil {
+			return nil, "", err
+		}
+		p, err := plan.Read(abs)
+		return p, abs, err
+	}
+	_, p, err := buildPlan(dir, repo, planFlags{publish: true}, stderr)
+	if err != nil {
+		return nil, "", err
+	}
+	out := filepath.Join(defaultOut(dir, "plan"), "plan.json")
+	return p, out, writePlan(p, out)
+}
+
+func writePlan(p *plan.Plan, file string) error {
+	data, err := json.MarshalIndent(p, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(file, append(data, '\n'), 0o644)
 }
 
 func gateCmd(dir string, args []string, stdout, stderr io.Writer) error {
@@ -231,13 +311,19 @@ func report(dir string, cfg *config.Config, p *plan.Plan, rs map[string]*runner.
 func ciCmd(dir string, repo gitx.Repo, args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("ci", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	base := fs.String("base", "", "")
+	var f planFlags
+	fs.StringVar(&f.base, "base", "", "")
+	fs.BoolVar(&f.publish, "publish", false, "")
 	only := fs.String("stage", "", "")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
-		return usageError{"ci [--base <sha>] [--stage check|build|verify|publish]"}
+		return usageError{"ci [--base <sha>] [--publish] [--stage check|build|verify|publish|images]"}
 	}
-	cfg, p, err := buildPlan(dir, repo, *base, stderr)
+	cfg, p, err := buildPlan(dir, repo, f, stderr)
 	if err != nil {
+		return err
+	}
+	planPath := filepath.Join(defaultOut(dir, "plan"), "plan.json")
+	if err := writePlan(p, planPath); err != nil {
 		return err
 	}
 	in, err := installer()
@@ -264,11 +350,27 @@ func ciCmd(dir string, repo gitx.Repo, args []string, stdout, stderr io.Writer) 
 			continue
 		}
 		fmt.Fprintf(stdout, "\n### %s (%s)\n", j.ID, j.Stage)
+		j.Env = maps.Clone(j.Env)
+		if j.Env == nil {
+			j.Env = map[string]string{}
+		}
+		j.Env["ARIX_PLAN"] = planPath
 		res, err := runner.Run(ctx, j, runner.Options{
 			Root: dir, OutDir: defaultOut(dir, j.ID), Tools: in, Stdout: stdout, Stderr: stderr,
 		})
 		if err != nil {
 			return err
+		}
+		if res.Status == runner.Success && j.Image != "" {
+			img, err := p.Image(j.Image)
+			if err != nil {
+				return err
+			}
+			t := &image.Tool{Root: dir, Stdout: stdout, Stderr: stderr}
+			if err := t.Tag(ctx, img); err != nil {
+				gha.Errorf(stderr, "%v", err)
+				res.Status = runner.Failure
+			}
 		}
 		results[j.ID] = res
 		if res.Status != runner.Success && j.Group != "" {
