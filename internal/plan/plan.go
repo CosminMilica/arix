@@ -28,6 +28,10 @@ type Plan struct {
 	SHA     string  `json:"sha,omitempty"`
 	Jobs    []Job   `json:"jobs"`
 	Images  []Image `json:"images,omitempty"`
+	Charts  []Chart `json:"charts,omitempty"`
+	// Assets are the globs of the files a release attaches; Environment the environment it waits in.
+	Assets      []string `json:"assets,omitempty"`
+	Environment string   `json:"environment,omitempty"`
 }
 
 type Options struct {
@@ -64,6 +68,10 @@ type Job struct {
 	Image    string `json:"image,omitempty"`
 	// History: the job's checkout has the whole history.
 	History bool `json:"history,omitempty"`
+	// Attest: the job publishes a subject and digest whose build provenance is attested.
+	Attest bool `json:"attest,omitempty"`
+	// Release: the job is the release, created once its checksums are attested.
+	Release bool `json:"release,omitempty"`
 
 	unit  *project.Unit
 	paths []string
@@ -113,7 +121,7 @@ func Build(root string, cfg *config.Config, changed []string, o Options) (*Plan,
 	}
 	p := &Plan{Changed: changed, Version: o.Version, SHA: o.SHA, Jobs: jobs}
 	if o.Publish {
-		if err := buildImages(p, cfg, units, repo, o); err != nil {
+		if err := buildPublish(p, cfg, units, repo, o); err != nil {
 			return nil, err
 		}
 	} else {

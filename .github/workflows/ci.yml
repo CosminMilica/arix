@@ -18,6 +18,9 @@ jobs:
     uses: ./.github/workflows/pipeline.yml
     permissions:
       contents: read
+    # release.yml releases arix itself.
+    with:
+      release: false
 
   action:
     name: Action (${{ matrix.runner }})

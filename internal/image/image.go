@@ -196,7 +196,7 @@ func (t *Tool) Publish(ctx context.Context, img *plan.Image) (string, error) {
 	if err := t.write(img.SummaryFile(), summary); err != nil {
 		return "", err
 	}
-	for _, err := range []error{gha.SetOutput("image", img.Repo), gha.SetOutput("digest", digest)} {
+	for _, err := range []error{gha.SetOutput("subject", img.Repo), gha.SetOutput("digest", digest)} {
 		if err != nil {
 			return "", err
 		}

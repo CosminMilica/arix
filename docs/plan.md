@@ -37,4 +37,7 @@ agree, then the required check moves to arix and the old workflows are deleted i
   trivy, given SBOMs, signed and attested before their tags. The plan job computes the release version.
 - P4: done. Matrices as lists of combinations, `history`, `lang:dir` toolchains, `.tar.zst` tools and the
   tools ariguard's gates use; [examples/ariguard.yaml](examples/ariguard.yaml) plans all 21 of its jobs.
+- P5: done. Charts are pushed, signed and attested; the release job checksums, signs and attests its
+  assets before it tags; a release waits once in `publish.environment`. The ariguard example covers its
+  release.yml.
 - Limits: at most 256 jobs per stage matrix; four fixed stages, enough for ariguard's graph.

@@ -11,9 +11,9 @@ import (
 	"github.com/CosminMilica/arix/internal/project"
 )
 
-// Stages are the stages of a run: those of arix.yaml, then images, where each image pushed for every
-// platform in publish is merged, scanned, signed and tagged.
-var Stages = slices.Concat(config.Stages, []string{"images"})
+// Stages are the stages of a run: those of arix.yaml; images, where each image pushed for every platform
+// in publish is merged, scanned, signed and tagged, and each chart is pushed and signed; and release.
+var Stages = slices.Concat(config.Stages, []string{"images", "release"})
 
 func StageIndex(stage string) int {
 	return slices.Index(Stages, stage)
@@ -21,6 +21,37 @@ func StageIndex(stage string) int {
 
 // ImageDir holds what the image jobs hand on: the digest of each platform, the index digest and the SBOMs.
 const ImageDir = ".arix-images"
+
+// ChartDir holds the packaged charts; ReleaseDir the files a release attaches.
+const (
+	ChartDir   = ".arix-charts"
+	ReleaseDir = ".arix-release"
+)
+
+type Chart struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+	// Repo is the OCI repository the chart is pushed to, without the chart's name.
+	Repo string `json:"repo"`
+}
+
+func (c *Chart) File(version string) string {
+	return path.Join(ChartDir, c.Name+"-"+version+".tgz")
+}
+
+func (c *Chart) Registry() string {
+	host, _, _ := strings.Cut(c.Repo, "/")
+	return host
+}
+
+func (p *Plan) Chart(name string) (*Chart, error) {
+	for i := range p.Charts {
+		if p.Charts[i].Name == name {
+			return &p.Charts[i], nil
+		}
+	}
+	return nil, fmt.Errorf("no chart %q in the plan", name)
+}
 
 var ImageTools = []string{"cosign", "syft", "trivy"}
 
@@ -72,6 +103,78 @@ func (p *Plan) Image(name string) (*Image, error) {
 	return nil, fmt.Errorf("no image %q in the plan", name)
 }
 
+func registry(pub config.Publish, o Options) (string, error) {
+	if pub.Registry != "" {
+		return pub.Registry, nil
+	}
+	if o.Owner == "" {
+		return "", fmt.Errorf("publish.registry is not set and the repository owner is unknown")
+	}
+	return "ghcr.io/" + strings.ToLower(o.Owner), nil
+}
+
+// buildPublish adds what a run publishes: its images, and on a release its charts and the release itself.
+func buildPublish(p *Plan, cfg *config.Config, units []project.Unit, repo string, o Options) error {
+	if err := buildImages(p, cfg, units, repo, o); err != nil {
+		return err
+	}
+	if o.Version == "" {
+		return nil
+	}
+	p.Environment = cfg.Publish.Environment
+	if len(cfg.Charts) > 0 {
+		reg, err := registry(cfg.Publish, o)
+		if err != nil {
+			return err
+		}
+		for _, name := range slices.Sorted(maps.Keys(cfg.Charts)) {
+			c := Chart{Name: name, Path: cfg.Charts[name].Path, Repo: reg + "/charts"}
+			p.Charts = append(p.Charts, c)
+			p.Jobs = append(p.Jobs, Job{
+				ID:        "chart-" + project.Slug(name),
+				Name:      "chart " + name,
+				Stage:     "images",
+				Dir:       ".",
+				Steps:     []Step{{Name: "publish", Run: "arix chart publish " + shellQuote(name)}},
+				Tools:     []string{"cosign", "helm"},
+				Runner:    config.DefaultRunner,
+				Timeout:   config.DefaultTimeout,
+				Artifacts: []string{c.File(o.Version)},
+				Group:     "chart " + name,
+				Registry:  c.Registry(),
+				Attest:    true,
+			})
+		}
+	}
+	p.Assets = slices.Clone(cfg.Publish.Assets)
+	if len(p.Images) > 0 {
+		p.Assets = append(p.Assets, path.Join(ImageDir, "sbom", "*.spdx.json"))
+	}
+	for i := range p.Charts {
+		p.Assets = append(p.Assets, p.Charts[i].File(o.Version))
+	}
+	var needs []string
+	for _, j := range p.Jobs {
+		if len(j.Artifacts) > 0 && j.Group != "" {
+			needs = append(needs, j.Group)
+		}
+	}
+	p.Jobs = append(p.Jobs, Job{
+		ID:      "release",
+		Name:    "release v" + o.Version,
+		Stage:   "release",
+		Dir:     ".",
+		Steps:   []Step{{Name: "assets", Run: "arix release assets"}},
+		Tools:   []string{"cosign"},
+		Runner:  config.DefaultRunner,
+		Timeout: config.DefaultTimeout,
+		Needs:   dedupe(needs),
+		Group:   "release",
+		Release: true,
+	})
+	return nil
+}
+
 // buildImages adds the images of arix.yaml to the plan with one job per platform in publish and one job
 // per image in images.
 func buildImages(p *Plan, cfg *config.Config, units []project.Unit, repo string, o Options) error {
@@ -79,12 +182,9 @@ func buildImages(p *Plan, cfg *config.Config, units []project.Unit, repo string,
 	if len(cfg.Images) == 0 || (pub.ReleaseOnly && o.Version == "") {
 		return nil
 	}
-	reg := pub.Registry
-	if reg == "" {
-		if o.Owner == "" {
-			return fmt.Errorf("publish.registry is not set and the repository owner is unknown")
-		}
-		reg = "ghcr.io/" + strings.ToLower(o.Owner)
+	reg, err := registry(pub, o)
+	if err != nil {
+		return err
 	}
 	if len(o.SHA) < 7 {
 		return fmt.Errorf("images need the commit SHA")
@@ -167,6 +267,7 @@ func buildImages(p *Plan, cfg *config.Config, units []project.Unit, repo string,
 				Group:     "image " + img.Name,
 				Registry:  img.Registry(),
 				Image:     img.Name,
+				Attest:    true,
 				unit:      in.unit,
 			})
 		}

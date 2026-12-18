@@ -1,4 +1,5 @@
-# ariguard's ci.yml as arix jobs: gates G0-G11 run their Makefile targets.
+# ariguard's ci.yml and release.yml as arix jobs: gates G0-G11 run their Makefile targets; a release
+# waits for approval, then publishes four images, the chart and the agent binaries.
 version: 1
 # Every gate is a Makefile target: no default unit checks.
 ignore: [".", "*"]
@@ -82,8 +83,11 @@ jobs:
     needs: [lint, unit, contract]
     timeout: 20
     setup: [go, rust:bpf, bpf-linker]
-    run: make ci-bpf
-    artifacts: [bin/ariguard.bpf.o, bin/ariguard-ev.bpf.o]
+    run: |
+      make ci-bpf build-agent AGENT_ARCHES="amd64 arm64" VERSION="${ARIX_VERSION:-0.0.0-dev}"
+      mkdir -p dist
+      for a in amd64 arm64; do cp "bin/linux_$a/ariguard-agent" "dist/ariguard-agent-linux-$a"; done
+    artifacts: [bin/ariguard.bpf.o, bin/ariguard-ev.bpf.o, bin/linux_*/ariguard-agent, dist/*]
 
   kernel:
     name: "G4 kernel {kernel}"
@@ -191,3 +195,23 @@ jobs:
 
 gate:
   summary: testdata/scripts/verifier-table.sh bin/verifier/*.json
+
+publish:
+  tags: [edge]
+  environment: release
+  assets: [dist/*]
+
+images:
+  ariguard-agent:
+    file: deploy/docker/Dockerfile
+    needs: [bpf]
+  ariguard-rulegen:
+    file: deploy/docker/rulegen.Dockerfile
+  ariguard-console-backend:
+    context: console/backend
+  ariguard-console-frontend:
+    context: console/frontend
+
+charts:
+  ariguard:
+    path: deploy/helm/ariguard

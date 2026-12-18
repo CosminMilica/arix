@@ -28,8 +28,8 @@ jobs:
   arix:
     uses: CosminMilica/arix/.github/workflows/pipeline.yml@<sha> # vX.Y.Z
     permissions:
-      contents: read
-      packages: write       # the next three only for images
+      contents: write       # write only to create releases
+      packages: write       # the next three only for images and charts
       id-token: write
       attestations: write
 ```
@@ -37,10 +37,13 @@ jobs:
 - **Plan**: arix lists the jobs once: a check job per unit and the jobs of `arix.yaml`. On a pull request
   only the jobs whose files changed run, with the jobs they need; a change to `arix.yaml` or `.github/` runs
   everything. Pull requests leave out the publish stage.
-- **Stages**: `check → build → verify → publish → images`, each a matrix of its jobs. A stage starts when
-  the one before it passed. Only the publish and images jobs get the write permissions.
+- **Stages**: `check → build → verify → publish → images → release`, each a matrix of its jobs. A stage
+  starts when the one before it passed. Only the publish, images and release jobs get the write
+  permissions; every other job reads only.
 - **Release**: on the default branch, a feat, fix, perf, revert or breaking change since the last `vX.Y.Z`
-  tag makes the run a release of the next version; the `version` input forces one.
+  tag makes the run a release of the next version; the `version` input forces one, `release: false` turns
+  releases off. With `publish.environment`, the release waits there once for approval before it
+  publishes anything. Jobs see the version in `$ARIX_VERSION`, empty when the run releases nothing.
 - **Gate**: the last job puts every job's result in one table and fails unless every planned job passed.
   Make `arix / Gate` the required check.
 
@@ -111,6 +114,8 @@ publish:
   tags: [edge]                          # on every run on the default branch
   release_tags: [latest]                # on a release, besides X.Y.Z and X.Y
   release_only: false                   # true: build the images only when the run releases
+  environment: release                  # a release waits for approval in this environment
+  assets: [dist/*]                      # files the release attaches, from the jobs' artifacts
 
 images:
   shop-{name}:
@@ -122,6 +127,10 @@ images:
   ariguard-agent:
     file: deploy/docker/Dockerfile
     needs: [bpf]                        # their artifacts are in the build context
+
+charts:
+  ariguard:                             # the chart's name in Chart.yaml
+    path: deploy/helm/ariguard          # pushed to <registry>/charts on a release
 ```
 
 Quote a value with `{placeholder}` inside a YAML flow list: `artifacts: ["out/{arch}.txt"]`.
@@ -145,6 +154,11 @@ cosign verify ghcr.io/cosminmilica/shop-api:1.4.2 \
 gh attestation verify oci://ghcr.io/cosminmilica/shop-api:1.4.2 --owner CosminMilica
 ```
 
+A release then, in the images stage, packages each chart at the version, pushes it to
+`oci://<registry>/charts`, signs it and attests its provenance. Last, the release job puts the assets, the
+SBOMs and the charts in `checksums.txt`, signs it with cosign, attests it and tags `vX.Y.Z` with a GitHub
+release of those files.
+
 Units are found from `go.mod`, `Cargo.toml`, `pyproject.toml` and `package.json`; members of a Cargo, npm or
 uv workspace belong to the workspace's unit. The default steps of a unit:
 
@@ -166,6 +180,9 @@ uv workspace belong to the workspace's unit. The default steps of a unit:
 | `arix image build <name> <platform>` | builds one platform of an image and pushes it by digest |
 | `arix image publish <name>` | merges its platforms, trivy gate, SBOMs, cosign signature and SBOM attestations |
 | `arix image tag <name>` | adds the image's other tags to the published digest |
+| `arix chart publish <name>` | packages, pushes and signs a chart at the release version |
+| `arix release assets` | the release's files, `checksums.txt` and its cosign signature |
+| `arix release publish` | tags and publishes the plan's release with those files |
 | `arix gate --plan f --results dir` | the gate table of a run's results |
 | `arix commits check <range>` | every non-merge commit in range is a Conventional Commit |
 | `arix commits title <title>` | a PR title is a Conventional Commit header |

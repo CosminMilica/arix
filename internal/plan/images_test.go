@@ -170,3 +170,56 @@ func TestImagesNeedRegistry(t *testing.T) {
 		t.Errorf("repo %s", p.Images[0].Repo)
 	}
 }
+
+func TestRelease(t *testing.T) {
+	yaml := imagesYAML + `charts:
+  shop:
+    path: deploy/helm/shop
+`
+	yaml = strings.Replace(yaml, "  release_tags: [latest]", "  release_tags: [latest]\n  environment: release\n  assets: [dist/*]", 1)
+	root, cfg := imageFixture(t, yaml)
+
+	p, err := Build(root, cfg, nil, Options{Publish: true, Main: true, SHA: sha, Owner: "o"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.ContainsFunc(p.Jobs, func(j Job) bool { return j.Stage == "release" || strings.HasPrefix(j.ID, "chart-") }) || p.Environment != "" {
+		t.Fatalf("no release: %v, environment %q", ids(p), p.Environment)
+	}
+
+	p, err = Build(root, cfg, nil, Options{Publish: true, Main: true, Version: "1.2.0", SHA: sha, Owner: "o"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Environment != "release" {
+		t.Errorf("environment %q", p.Environment)
+	}
+	chart, err := p.Job("chart-shop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if chart.Stage != "images" || !chart.Attest || chart.Registry != "ghcr.io" || chart.Steps[0].Run != "arix chart publish 'shop'" {
+		t.Errorf("chart job: %+v", chart)
+	}
+	if c, _ := p.Chart("shop"); c == nil || c.Repo != "ghcr.io/o/charts" || c.File("1.2.0") != ".arix-charts/shop-1.2.0.tgz" {
+		t.Errorf("chart: %+v", c)
+	}
+	rel, err := p.Job("release")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rel.Stage != "release" || !rel.Release || rel.Name != "release v1.2.0" || !p.NeedsArtifacts(rel) {
+		t.Errorf("release job: %+v", rel)
+	}
+	for _, g := range []string{"agent", "image shop-alpha", "chart shop"} {
+		if !slices.Contains(rel.Needs, g) {
+			t.Errorf("release needs %v, want %s", rel.Needs, g)
+		}
+	}
+	if want := []string{"dist/*", ".arix-images/sbom/*.spdx.json", ".arix-charts/shop-1.2.0.tgz"}; !slices.Equal(p.Assets, want) {
+		t.Errorf("assets %v, want %v", p.Assets, want)
+	}
+	if last := p.Jobs[len(p.Jobs)-1]; last.ID != "release" {
+		t.Errorf("last job %s", last.ID)
+	}
+}
