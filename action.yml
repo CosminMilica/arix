@@ -2,6 +2,11 @@ name: arix
 description: Install the arix CLI, built from the exact commit this action is pinned to, and put it on PATH.
 author: CosminMilica
 
+inputs:
+  ref:
+    description: The arix commit, when the action is used from a local checkout (pipeline.yml passes job.workflow_sha)
+    default: ""
+
 outputs:
   version:
     description: The arix version installed
@@ -14,14 +19,14 @@ runs:
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/arix/bin
-        key: arix-${{ runner.os }}-${{ runner.arch }}-${{ github.action_ref || github.sha }}
+        key: arix-${{ runner.os }}-${{ runner.arch }}-${{ inputs.ref || github.action_ref || github.sha }}
 
     # Its own module and build caches keep the Go toolchain arix needs out of the caller's Go caches and PATH.
     - id: install
       shell: bash
       env:
         HIT: ${{ steps.cache.outputs.cache-hit }}
-        REF: ${{ github.action_ref }}
+        REF: ${{ inputs.ref || github.action_ref }}
         SRC: ${{ github.action_path }}
         BIN: ${{ runner.temp }}/arix/bin
         GOMODCACHE: ${{ runner.temp }}/arix/gomod

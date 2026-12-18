@@ -27,9 +27,10 @@ One CI/CD framework for ariguard and crashr.xyz, for Go, Rust, Python and Node.
 Each migration runs the arix workflow next to the old one as a non-required check until about 5 green runs
 agree, then the required check moves to arix and the old workflows are deleted in the same PR.
 
-## Open for P2
+## Status
 
-- A reusable workflow cannot reliably read its own SHA: no documented context gives it, and the OIDC claim
-  `job_workflow_sha` needs `id-token: write`. P1 uses the composite action instead; `pipeline.yml` needs a
-  test run of `job.workflow_sha` or the OIDC route before it is built.
-- At most 256 jobs per matrix and a fixed number of stages; ariguard's graph fits in four.
+- P0, P1: done.
+- P2: done. `pipeline.yml` checks out arix at `job.workflow_sha` (the reusable workflow's own commit) and builds
+  it with the action. Rust and Python defaults and custom jobs (needs, matrix, artifacts, summary) from P4 are
+  in as well.
+- Limits: at most 256 jobs per stage matrix; four fixed stages, enough for ariguard's graph.

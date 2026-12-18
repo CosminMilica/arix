@@ -31,7 +31,7 @@ var skipDirs = map[string]bool{
 }
 
 // Units lists one unit per manifest found under root, sorted by path and language. Members of a Cargo, npm or uv
-// workspace belong to the workspace's unit. A unit in the config with a lang replaces what is found at its path.
+// workspace belong to the workspace's unit. A unit in the config with a lang replaces what is found at its path, or at each path its glob matches.
 func Units(root string, cfg *config.Config) ([]Unit, error) {
 	type manifest struct {
 		dir, lang string
@@ -76,16 +76,33 @@ func Units(root string, cfg *config.Config) ([]Unit, error) {
 		if u.Lang == "" {
 			continue
 		}
+		if IsGlob(p) {
+			for i := range units {
+				if ok, _ := path.Match(p, units[i].Path); ok {
+					units[i].Lang = u.Lang
+				}
+			}
+			continue
+		}
 		units = slices.DeleteFunc(units, func(x Unit) bool { return x.Path == p })
 		units = append(units, Unit{Path: p, Lang: u.Lang})
 	}
+	units = slices.CompactFunc(sortUnits(units), func(a, b Unit) bool { return a == b })
+	return units, nil
+}
+
+func IsGlob(p string) bool {
+	return strings.ContainsAny(p, "*?[")
+}
+
+func sortUnits(units []Unit) []Unit {
 	slices.SortFunc(units, func(a, b Unit) int {
 		if c := strings.Compare(a.Path, b.Path); c != 0 {
 			return c
 		}
 		return strings.Compare(a.Lang, b.Lang)
 	})
-	return units, nil
+	return units
 }
 
 func ignored(rel string, globs []string) bool {

@@ -28,6 +28,13 @@ const usage = `usage: arix [-C dir] <command>
 
   version                                 print the arix version
   doctor                                  validate arix.yaml and list the units found
+  plan [--base <sha>] [--publish=false] [--out f] [--github]
+                                          the jobs of this run, only those whose files changed with --base
+  run [--plan f] [--out dir] [--artifacts-in dir] <job>
+                                          run one job of the plan
+  gate --plan f --results dir [--artifacts-in dir]
+                                          the table of every job's result; fails unless all passed
+  ci [--base <sha>] [--stage s]           run the whole plan here, stage by stage
   commits check <range>                   every commit in range is a Conventional Commit
   commits title <title>                   a PR title is a Conventional Commit header
   commits next-version                    the next version from the commits since the last vX.Y.Z tag
@@ -84,6 +91,14 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return releaseCmd(dir, repo, rest, stdout)
 	case "tools":
 		return toolsCmd(rest, stdout)
+	case "plan":
+		return planCmd(dir, repo, rest, stdout, stderr)
+	case "run":
+		return runCmd(dir, repo, rest, stdout, stderr)
+	case "gate":
+		return gateCmd(dir, rest, stdout, stderr)
+	case "ci":
+		return ciCmd(dir, repo, rest, stdout, stderr)
 	case "help", "-h", "--help":
 		fmt.Fprint(stdout, usage)
 		return nil

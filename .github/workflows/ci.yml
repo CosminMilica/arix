@@ -11,31 +11,13 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-env:
-  GOVULNCHECK_VERSION: v1.9.0
-
 jobs:
-  go:
-    name: Go
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-      - name: Format
-        run: |
-          unformatted="$(gofmt -l .)"
-          if [ -n "$unformatted" ]; then echo "::error::gofmt: $unformatted"; exit 1; fi
-      - run: go vet ./...
-      # Installed tools are on PATH from the next step.
-      - run: go run ./cmd/arix tools install golangci-lint
-      - run: golangci-lint run ./...
-      - run: go test -race -count=1 ./...
-      - run: go run "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}" ./...
+  # arix checks itself with its own pipeline, so every change tests pipeline.yml for real.
+  pipeline:
+    name: Pipeline
+    uses: ./.github/workflows/pipeline.yml
+    permissions:
+      contents: read
 
   action:
     name: Action (${{ matrix.runner }})
@@ -60,7 +42,7 @@ jobs:
   ci:
     name: CI
     if: always()
-    needs: [go, action]
+    needs: [pipeline, action]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
