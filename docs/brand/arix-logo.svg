@@ -6,7 +6,8 @@
     </pattern>
     <mask id="lenses" maskUnits="userSpaceOnUse" x="0" y="0" width="2400" height="1340">
       <rect width="2400" height="1340" fill="white"/>
-      <path d="M540,640 C510,610 472,596 440,596 C405,596 380,612 380,634 C380,656 405,672 440,672 C472,672 510,670 540,640 C570,610 608,596 640,596 C675,596 700,612 700,634 C700,656 675,672 640,672 C608,672 570,670 540,640 Z" fill="black" stroke="black" stroke-width="14"/>
+      <path d="M540,634 L578,598 L672,598 L700,618 L700,650 L672,672 L578,672 L540,634 L502,598 L408,598 L380,618 L380,650 L408,672 L502,672 Z" fill="black" stroke="black" stroke-width="14"/>
+      <path d="M462,578 L438,598 L462,618 M618,578 L642,598 L618,618" fill="none" stroke="black" stroke-width="30"/>
     </mask>
   </defs>
   <g transform="translate(271 0)">
@@ -76,20 +77,17 @@
     <path d="M273,710 Q370,950 540,1013 Q710,950 807,710" fill="none"/>
   </g>
   </g>
-  <path d="M540,640 C510,610 472,596 440,596 C405,596 380,612 380,634 C380,656 405,672 440,672 C472,672 510,670 540,640 C570,610 608,596 640,596 C675,596 700,612 700,634 C700,656 675,672 640,672 C608,672 570,670 540,640 Z" fill="none" stroke="#FFFFFF" stroke-width="14" stroke-linejoin="round"/>
-  <g fill="#FFFFFF" stroke="#FFFFFF" stroke-width="5" stroke-linejoin="round"><path d="M638.5,597 L608.5,579.0 L608.5,615.0 Z"/><path d="M441.5,597 L471.5,579.0 L471.5,615.0 Z"/></g>
+  <path d="M540,634 L578,598 L672,598 L700,618 L700,650 L672,672 L578,672 L540,634 L502,598 L408,598 L380,618 L380,650 L408,672 L502,672 Z" fill="none" stroke="#FFFFFF" stroke-width="14" stroke-linejoin="miter"/>
+  <path d="M462,578 L438,598 L462,618 M618,578 L642,598 L618,618" fill="none" stroke="#FFFFFF" stroke-width="14" stroke-linejoin="miter" stroke-linecap="butt"/>
   <g fill="none" stroke="#FFFFFF" stroke-width="46" stroke-linecap="round" stroke-linejoin="round">
     <ellipse cx="1024" cy="680" rx="60" ry="57"/>
     <path d="M1084,621 V760" stroke-linecap="butt"/>
     <path d="M1172,760 V621" stroke-linecap="butt"/>
-    <path d="M1172,700 C1172,646 1204,621 1262,623"/>
+    <path d="M1172,700 C1172,646 1204,621 1262,623" stroke-linecap="butt"/>
     <path d="M1338,760 V621" stroke-linecap="butt"/>
   </g>
   <circle cx="1338" cy="556" r="29" fill="#FFFFFF"/>
-  <g fill="none" stroke="#FE7A21" stroke-width="46" stroke-linecap="round">
-    <path d="M1418,623 L1560,737"/>
-    <path d="M1418,737 L1560,623"/>
-  </g>
+  <path d="M1408,600 L1464,600 L1574,760 L1518,760 Z M1518,600 L1574,600 L1464,760 L1408,760 Z" fill="#FE7A21"/>
   <text x="944" y="852" font-family="'Avenir Next', 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-weight="600" font-size="47" letter-spacing="9.5" fill="#35A3A2">CI/CD FRAMEWORK</text>
   </g>
 </svg>
