@@ -34,6 +34,51 @@ jobs:
       attestations: write
 ```
 
+A run goes through its stages in this order. A stage starts once the one before it passed or had no jobs;
+the gate runs whatever happened.
+
+```mermaid
+flowchart TD
+    trigger(["pull request · push to main · manual run"]) --> plan
+    plan["<b>plan</b><br/>arix.yaml → the jobs of this run<br/>a pull request: only what its files touch"]
+    plan --> check
+    subgraph check ["check"]
+        direction LR
+        units["check, one per unit<br/>lint · build · test · audit"]
+        commits["commits<br/>title + every commit"]
+        security["security<br/>secrets · config · workflows · go · python"]
+        own["your jobs<br/>stage: check"]
+    end
+    check --> build["<b>build</b><br/>your jobs, stage: build<br/>artifacts for the jobs that need them"]
+    build --> verify["<b>verify</b><br/>your jobs, stage: verify (the default)<br/>one job per matrix entry"]
+    verify --> approve{{"<b>approve</b><br/>waits in publish.environment"}}
+    approve --> publish["<b>publish</b><br/>each image built per platform<br/>on its own runner, pushed by digest"]
+    publish --> images["<b>images</b><br/>platforms merged · trivy · SBOM · cosign · provenance · tags<br/>charts on a release"]
+    images --> release["<b>release</b><br/>checksums.txt signed · tag vX.Y.Z · GitHub release"]
+    release --> gate[["<b>gate</b><br/>every job's result in one table<br/>the required check"]]
+
+    classDef every fill:#e8f5e9,stroke:#2e7d32,color:#1b5e20
+    classDef main fill:#e3f2fd,stroke:#1565c0,color:#0d47a1
+    classDef rel fill:#fff3e0,stroke:#ef6c00,color:#e65100
+    class plan,build,verify,gate,units,commits,security,own every
+    class publish,images main
+    class approve,release rel
+```
+
+| Stage | Runs on | ariguard's run, for example |
+|---|---|---|
+| plan | every run | 34 jobs on `main`; 23 on a pull request (commits added, publish and images left out) |
+| check | every run (`commits` on pull requests) | G0 lint, G1 unit, G2 contracts, G6 audit, G7 console, G8 helm, G9 compiler, G11 lab, commits, security |
+| build | every run | G3 build BPF: the BPF objects and the agent binaries |
+| verify | every run | G4 kernel ×7 (5.15 … stable, host), G4 kernel arm64, G8 helm install ×2, G10 rule-gen, G5 e2e |
+| approve | a release | waits for a reviewer in `release` |
+| publish | the default branch | 4 images × 2 platforms |
+| images | the default branch | 4 images: `sha-<short>` → trivy → signed → `edge` (and `X.Y.Z`, `X.Y` on a release); the chart on a release |
+| release | a release | agent binaries, chart, SBOMs, signed `checksums.txt`, tag `vX.Y.Z` |
+| gate | every run | the table; fails unless every planned job passed |
+
+Green: every run. Blue: the default branch. Orange: a release only.
+
 - **Plan**: arix lists the jobs once: a check job per unit and the jobs of `arix.yaml`. On a pull request
   only the jobs whose files changed run, with the jobs they need; a change to `arix.yaml` or `.github/` runs
   everything. Pull requests leave out the publish stage.
