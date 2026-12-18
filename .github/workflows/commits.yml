@@ -1,0 +1,30 @@
+name: Commits
+
+# Squash merges use the PR title as the commit message, and the release takes the next version from it.
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  commits:
+    name: Conventional commits
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./
+      - name: PR title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: arix commits title "$TITLE"
+      - name: Every commit
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: arix commits check "$BASE..$HEAD"

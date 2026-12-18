@@ -1,0 +1,42 @@
+name: arix
+description: Install the arix CLI, built from the exact commit this action is pinned to, and put it on PATH.
+author: CosminMilica
+
+outputs:
+  version:
+    description: The arix version installed
+    value: ${{ steps.install.outputs.version }}
+
+runs:
+  using: composite
+  steps:
+    - id: cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/arix/bin
+        key: arix-${{ runner.os }}-${{ runner.arch }}-${{ github.action_ref || github.sha }}
+
+    # Its own module and build caches keep the Go toolchain arix needs out of the caller's Go caches and PATH.
+    - id: install
+      shell: bash
+      env:
+        HIT: ${{ steps.cache.outputs.cache-hit }}
+        REF: ${{ github.action_ref }}
+        SRC: ${{ github.action_path }}
+        BIN: ${{ runner.temp }}/arix/bin
+        GOMODCACHE: ${{ runner.temp }}/arix/gomod
+        GOCACHE: ${{ runner.temp }}/arix/gocache
+        GOTOOLCHAIN: auto
+        GOFLAGS: -mod=readonly
+        CGO_ENABLED: "0"
+      run: |
+        if [ "$HIT" != true ]; then
+          command -v go > /dev/null || { echo "::error::arix is built from source and needs Go on the runner"; exit 1; }
+          ldflags=""
+          if [ -n "$REF" ]; then ldflags="-X main.version=$REF"; fi
+          (cd "$SRC" && go build -trimpath -ldflags "$ldflags" -o "$BIN/arix" ./cmd/arix)
+        fi
+        echo "$BIN" >> "$GITHUB_PATH"
+        version="$("$BIN/arix" version)"
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+        echo "arix $version"

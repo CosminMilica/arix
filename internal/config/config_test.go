@@ -1,0 +1,64 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestParseDefaults(t *testing.T) {
+	cfg, err := Parse([]byte("version: 1\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(cfg.Commits.Types, DefaultTypes) || cfg.Commits.Scope != DefaultScope || cfg.Commits.MaxHeader != DefaultMaxHeader {
+		t.Fatalf("defaults: %+v", cfg.Commits)
+	}
+}
+
+func TestParseErrors(t *testing.T) {
+	cases := map[string]string{
+		"version: 2\n":             "version",
+		"":                         "version",
+		"version: 1\nunknown: x\n": "unknown",
+		"version: 1\ncommits:\n  types: [Feat]\n":   "lowercase",
+		"version: 1\ncommits:\n  scope: '[a-'\n":    "commits.scope",
+		"version: 1\nunits:\n  ../x: {lang: go}\n":  "clean path",
+		"version: 1\nunits:\n  a/./b: {lang: go}\n": "clean path",
+		"version: 1\nunits:\n  bpf: {lang: zig}\n":  "not one of",
+		"version: 1\nunits:\n  bpf: {image: x}\n":   "image",
+		"version: 1\nignore: ['[']\n":               "ignore",
+		"version: 1\ncommits:\n  max_header: -1\n":  "max_header",
+	}
+	for doc, want := range cases {
+		_, err := Parse([]byte(doc))
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: error %v, want it to mention %q", doc, err, want)
+		}
+	}
+}
+
+func TestLoad(t *testing.T) {
+	dir := t.TempDir()
+	cfg, err := Load(dir)
+	if err != nil || cfg.Version != 1 || cfg.Commits.Scope != DefaultScope {
+		t.Fatalf("no arix.yaml: %+v, %v", cfg, err)
+	}
+	write := func(s string) {
+		if err := os.WriteFile(filepath.Join(dir, FileName), []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("version: 1\nunits:\n  bpf: {lang: rust}\n")
+	if _, err := Load(dir); err == nil || !strings.Contains(err.Error(), "units.bpf") {
+		t.Fatalf("missing unit dir: %v", err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "bpf"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err := Load(dir); err != nil || cfg.Units["bpf"].Lang != "rust" {
+		t.Fatalf("unit: %+v, %v", cfg, err)
+	}
+}

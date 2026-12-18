@@ -1,0 +1,13 @@
+version: "2"
+linters:
+  settings:
+    errcheck:
+      exclude-functions:
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+        - (io.Closer).Close
+        - (*compress/gzip.Reader).Close
+        - (*os.File).Close
+        - os.Remove
+        - (net/http.ResponseWriter).Write
