@@ -38,7 +38,7 @@ jobs:
       - uses: ./.arix
         with:
           ref: ${{ job.workflow_sha }}
-      - run: rm -rf .arix
+      - run: echo .arix >> .git/info/exclude
       - id: plan
         env:
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
@@ -76,7 +76,7 @@ jobs:
       - uses: ./.arix
         with:
           ref: ${{ job.workflow_sha }}
-      - run: rm -rf .arix
+      - run: echo .arix >> .git/info/exclude
       - if: matrix.job.setup.go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -193,7 +193,7 @@ jobs:
       - uses: ./.arix
         with:
           ref: ${{ job.workflow_sha }}
-      - run: rm -rf .arix
+      - run: echo .arix >> .git/info/exclude
       - if: needs.plan.result != 'success'
         run: |
           echo "::error::The plan job did not pass"
