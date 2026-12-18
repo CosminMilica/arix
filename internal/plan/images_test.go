@@ -95,7 +95,8 @@ func TestImages(t *testing.T) {
 		t.Errorf("build step %q", build.Steps[0].Run)
 	}
 	pub, _ := p.Job("image-shop-agent")
-	if pub.Image != "shop-agent" || !p.NeedsArtifacts(pub) || !slices.Equal(pub.Tools, ImageTools) {
+	if pub.Image != "shop-agent" || !p.NeedsArtifacts(pub) || !slices.Equal(pub.Tools, ImageTools) ||
+		pub.Outputs["digest"] != ".arix-images/shop-agent/index.digest" || img.Severity != "high" {
 		t.Errorf("publish job: %+v", pub)
 	}
 	stages, err := p.Stages(testLock)

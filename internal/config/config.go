@@ -54,6 +54,8 @@ type Commits struct {
 	Types     []string `yaml:"types"`
 	Scope     string   `yaml:"scope"`
 	MaxHeader int      `yaml:"max_header"`
+	// Check is the commits job of a pull request; false turns it off.
+	Check *bool `yaml:"check"`
 }
 
 // Unit settings apply to every unit whose path matches the key, a path or a glob.

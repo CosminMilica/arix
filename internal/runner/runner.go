@@ -37,14 +37,15 @@ type StepResult struct {
 }
 
 type Result struct {
-	ID      string       `json:"id"`
-	Name    string       `json:"name"`
-	Stage   string       `json:"stage"`
-	Status  Status       `json:"status"`
-	Seconds float64      `json:"seconds"`
-	Steps   []StepResult `json:"steps"`
-	Summary string       `json:"summary,omitempty"`
-	Error   string       `json:"error,omitempty"`
+	ID      string            `json:"id"`
+	Name    string            `json:"name"`
+	Stage   string            `json:"stage"`
+	Status  Status            `json:"status"`
+	Seconds float64           `json:"seconds"`
+	Steps   []StepResult      `json:"steps"`
+	Summary string            `json:"summary,omitempty"`
+	Outputs map[string]string `json:"outputs,omitempty"`
+	Error   string            `json:"error,omitempty"`
 }
 
 // ToolInstaller puts a pinned tool in binDir.
@@ -119,6 +120,14 @@ func Run(ctx context.Context, j *plan.Job, opt Options) (*Result, error) {
 	if len(j.Artifacts) > 0 {
 		if err := pack(opt.Root, j.Artifacts, filepath.Join(opt.OutDir, ArtifactFile)); err != nil {
 			return finish(fmt.Errorf("artifacts: %w", err))
+		}
+	}
+	for name, file := range j.Outputs {
+		if data, err := os.ReadFile(filepath.Join(opt.Root, filepath.FromSlash(file))); err == nil {
+			if res.Outputs == nil {
+				res.Outputs = map[string]string{}
+			}
+			res.Outputs[name] = strings.TrimSpace(string(data))
 		}
 	}
 	if j.Summary != "" {

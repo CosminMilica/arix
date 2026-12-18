@@ -270,6 +270,7 @@ func buildImages(p *Plan, cfg *config.Config, units []project.Unit, repo string,
 				Group:     "image " + img.Name,
 				Registry:  img.Registry(),
 				Image:     img.Name,
+				Outputs:   map[string]string{"digest": img.IndexFile()},
 				Attest:    true,
 				unit:      in.unit,
 			})

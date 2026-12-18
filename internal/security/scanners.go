@@ -35,8 +35,9 @@ type Scanner struct {
 
 // Settings are what a scanner's command depends on besides arix.yaml.
 type Settings struct {
-	// Base is the commit the run's changes are compared with; empty scans the whole history.
+	// Base..Head are the run's commits; an empty Base scans the whole history.
 	Base string
+	Head string
 	Args []string
 }
 
@@ -48,7 +49,7 @@ var Scanners = []Scanner{
 			args := []string{"gitleaks", "git", "--no-banner", "--redact", "--exit-code", "0",
 				"--report-format", "sarif", "--report-path", out}
 			if s.Base != "" {
-				args = append(args, "--log-opts", s.Base+"..HEAD")
+				args = append(args, "--log-opts", s.Base+".."+s.Head)
 			}
 			return append(append(args, s.Args...), ".")
 		},

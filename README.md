@@ -44,10 +44,14 @@ jobs:
   tag makes the run a release of the next version; the `version` input forces one, `release: false` turns
   releases off. With `publish.environment`, the release waits there once for approval before it
   publishes anything. Jobs see the version in `$ARIX_VERSION`, empty when the run releases nothing.
+- **Commits**: on a pull request, the `commits` job checks its title and every commit against
+  Conventional Commits and `commits` in `arix.yaml`.
 - **Security**: a `security` job runs in every pipeline, one step per scanner, and fails on a finding at
   `security.severity` (default high) or worse. See [Security](#security).
 - **Gate**: the last job puts every job's result in one table and fails unless every planned job passed.
   Make `arix / Gate` the required check.
+- **Outputs**: `success`, `version`, `released` and `images` (`{"<name>": "<repository>@<digest>"}`) for the
+  caller's later jobs, such as a deploy.
 - **Caches**: Go, Node and Rust dependencies through their setup actions, the pinned tools per set of
   versions, and image layers in the image's repository under a `buildcache-<arch>` tag.
 
@@ -82,7 +86,8 @@ arix ci --publish       # the publish and images stages too: it pushes to publis
 
 ## arix.yaml
 
-Optional; without it every unit gets its language's defaults.
+Optional; without it every unit gets its language's defaults. Every key, its type and default:
+[docs/config-reference.md](docs/config-reference.md).
 
 ```yaml
 version: 1
@@ -197,6 +202,8 @@ A release then, in the images stage, packages each chart at the version, pushes 
 `oci://<registry>/charts`, signs it and attests its provenance. Last, the release job puts the assets, the
 SBOMs and the charts in `checksums.txt`, signs it with cosign, attests it and tags `vX.Y.Z` with a GitHub
 release of those files.
+
+### Language defaults
 
 Units are found from `go.mod`, `Cargo.toml`, `pyproject.toml` and `package.json`; members of a Cargo, npm or
 uv workspace belong to the workspace's unit. The default steps of a unit:

@@ -1,6 +1,7 @@
 package security
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -34,6 +35,7 @@ type Scan struct {
 	Config *config.Config
 	Units  []project.Unit
 	Base   string
+	Head   string
 	Stdout io.Writer
 	Stderr io.Writer
 }
@@ -77,7 +79,7 @@ func (s *Scan) Run(ctx context.Context, name string) error {
 		if err := os.Remove(sarif); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		if err := s.exec(ctx, sc, dir, sarif, Settings{Base: s.Base, Args: set.Args}); err != nil {
+		if err := s.exec(ctx, sc, dir, sarif, Settings{Base: s.Base, Head: cmp.Or(s.Head, "HEAD"), Args: set.Args}); err != nil {
 			return err
 		}
 		fs, err := Read(sarif, dir, sc.Severity)

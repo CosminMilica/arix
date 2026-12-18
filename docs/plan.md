@@ -46,4 +46,6 @@ agree, then the required check moves to arix and the old workflows are deleted i
   repository to arix.
 - Security: a `security` job on every pipeline (gitleaks, trivy config, zizmor, gosec, bandit) fails at
   `security.severity`, high by default, as do the image scans.
+- Like shipyard: a `commits` job on pull requests, workflow outputs (`success`, `version`, `released`,
+  `images`) and [config-reference.md](config-reference.md), one table per section.
 - Limits: at most 256 jobs per stage matrix; four fixed stages, enough for ariguard's graph.

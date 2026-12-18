@@ -29,8 +29,9 @@ const usage = `usage: arix [-C dir] <command>
 
   version                                 print the arix version
   doctor                                  validate arix.yaml and list the units found
-  plan [--base <sha>] [--publish=false] [--main] [--release] [--version X.Y.Z] [--out f] [--github]
-                                          the jobs of this run, only those whose files changed with --base;
+  plan [--base <sha> [--head <sha>] [--title t]] [--publish=false] [--main] [--release] [--version X.Y.Z]
+       [--out f] [--github]               the jobs of this run, only those whose files changed with --base;
+                                          --head and --title are the pull request's, for its commits job;
                                           --release takes the version to release from the commits
   run [--plan f] [--out dir] [--artifacts-in dir] <job>
                                           run one job of the plan

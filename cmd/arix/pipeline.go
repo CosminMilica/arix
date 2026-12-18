@@ -96,6 +96,9 @@ type planFlags struct {
 	// release takes the version from the commits; version forces one.
 	release bool
 	version string
+	// head and title are the pull request's last commit and title.
+	head  string
+	title string
 }
 
 func buildPlan(dir string, repo gitx.Repo, f planFlags, stderr io.Writer) (*config.Config, *plan.Plan, error) {
@@ -116,7 +119,7 @@ func buildPlan(dir string, repo gitx.Repo, f planFlags, stderr io.Writer) (*conf
 	if changed == nil {
 		base = ""
 	}
-	o := plan.Options{Publish: f.publish, Main: f.main, Base: base}
+	o := plan.Options{Publish: f.publish, Main: f.main, Base: base, Head: f.head, Title: f.title}
 	if sha, err := repo.Run("rev-parse", "HEAD"); err == nil {
 		o.SHA = strings.TrimSpace(sha)
 	}
@@ -161,10 +164,12 @@ func planCmd(dir string, repo gitx.Repo, args []string, stdout, stderr io.Writer
 	fs.BoolVar(&f.main, "main", false, "")
 	fs.BoolVar(&f.release, "release", false, "")
 	fs.StringVar(&f.version, "version", "", "")
+	fs.StringVar(&f.head, "head", "", "")
+	fs.StringVar(&f.title, "title", "", "")
 	out := fs.String("out", "", "")
 	github := fs.Bool("github", false, "")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
-		return usageError{"plan [--base <sha>] [--publish=false] [--main] [--release] [--version X.Y.Z] [--out plan.json] [--github]"}
+		return usageError{"plan [--base <sha> [--head <sha>] [--title t]] [--publish=false] [--main] [--release] [--version X.Y.Z] [--out plan.json] [--github]"}
 	}
 	_, p, err := buildPlan(dir, repo, f, stderr)
 	if err != nil {
@@ -338,6 +343,17 @@ func gateCmd(dir string, args []string, stdout, stderr io.Writer) error {
 	}
 	rs, err := gate.Collect(*results)
 	if err != nil {
+		return err
+	}
+	images, err := gate.Images(p, rs)
+	if err != nil {
+		return err
+	}
+	data, err := json.Marshal(images)
+	if err != nil {
+		return err
+	}
+	if err := gha.SetOutput("images", string(data)); err != nil {
 		return err
 	}
 	return report(dir, cfg, p, rs, stdout, stderr)
