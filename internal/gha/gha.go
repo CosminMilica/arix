@@ -29,6 +29,16 @@ func annotate(w io.Writer, level, msg string) {
 	fmt.Fprintf(w, "%s: %s\n", level, msg)
 }
 
+// Annotate marks a line of a file in the pull request; outside Actions it does nothing.
+func Annotate(w io.Writer, level, file string, line int, title, msg string) {
+	if !InActions() {
+		return
+	}
+	prop := strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A", ":", "%3A", ",", "%2C")
+	data := strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A")
+	fmt.Fprintf(w, "::%s file=%s,line=%d,title=%s::%s\n", level, prop.Replace(file), line, prop.Replace(title), data.Replace(msg))
+}
+
 // SetOutput appends name=value to $GITHUB_OUTPUT; outside Actions it does nothing.
 func SetOutput(name, value string) error {
 	if strings.ContainsAny(value, "\r\n") {

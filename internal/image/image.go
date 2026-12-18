@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/CosminMilica/arix/internal/config"
 	"github.com/CosminMilica/arix/internal/gha"
 	"github.com/CosminMilica/arix/internal/plan"
 )
@@ -163,7 +164,7 @@ func (t *Tool) Publish(ctx context.Context, img *plan.Image) (string, error) {
 	var vulnerable []string
 	for _, pl := range img.Platforms {
 		err := t.run(ctx, "trivy", "image", "--quiet", "--image-src", "remote", "--scanners", "vuln",
-			"--severity", "CRITICAL", "--ignore-unfixed", "--exit-code", fmt.Sprint(vulnExit), "--platform", pl, ref)
+			"--severity", trivySeverities(img.Severity), "--ignore-unfixed", "--exit-code", fmt.Sprint(vulnExit), "--platform", pl, ref)
 		var exit *exec.ExitError
 		switch {
 		case errors.As(err, &exit) && exit.ExitCode() == vulnExit:
@@ -230,4 +231,13 @@ func (t *Tool) Tag(ctx context.Context, img *plan.Image) error {
 		fmt.Fprintf(t.Stdout, "%s -> %s\n", ref, digest)
 	}
 	return nil
+}
+
+// trivySeverities are min and the severities above it, as trivy's --severity takes them.
+func trivySeverities(min string) string {
+	if min == "" {
+		min = config.DefaultSeverity
+	}
+	i := max(slices.Index(config.Severities, min), 0)
+	return strings.ToUpper(strings.Join(config.Severities[i:], ","))
 }

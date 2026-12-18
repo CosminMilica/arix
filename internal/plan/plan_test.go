@@ -28,6 +28,7 @@ func repo(t *testing.T, files map[string]string) string {
 }
 
 const arixYAML = `version: 1
+security: false
 units:
   svc/*:
     audit: false
@@ -247,6 +248,7 @@ func TestMatrixListHistoryAndSetupDir(t *testing.T) {
 		"compiler/.python-version": "3.12\n",
 		"arix.yaml": `version: 1
 ignore: [".", "*"]
+security: false
 jobs:
   install:
     name: "install ({arch})"

@@ -1,0 +1,6 @@
+version: 1
+security:
+  scanners:
+    go:
+      # A CLI that runs the commands and writes the files it is given: taint from its own input is the point.
+      args: ["-exclude=G702,G703"]

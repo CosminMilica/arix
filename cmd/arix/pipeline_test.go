@@ -38,27 +38,28 @@ func TestLocalChanges(t *testing.T) {
 	write(t, filepath.Join(dir, "base.txt"), "b\n")
 	write(t, filepath.Join(dir, "untracked.txt"), "u\n")
 	write(t, filepath.Join(dir, "ignored.txt"), "i\n")
+	write(t, filepath.Join(dir, ".arix-security", "go.sarif"), "{}\n")
 
 	var stderr bytes.Buffer
-	got, err := localChanges(gitx.Repo{Dir: dir}, "", false, &stderr)
+	got, base, err := localChanges(gitx.Repo{Dir: dir}, "", false, &stderr)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if want := []string{"base.txt", "committed.txt", "staged.txt", "untracked.txt"}; !slices.Equal(got, want) {
 		t.Errorf("changes %v, want %v", got, want)
 	}
-	if !strings.Contains(stderr.String(), "where this branch left origin/main") {
+	if len(base) != 40 || !strings.Contains(stderr.String(), "where this branch left origin/main") {
 		t.Errorf("stderr %q", stderr.String())
 	}
 
-	if got, err := localChanges(gitx.Repo{Dir: dir}, "HEAD", false, &stderr); err != nil || !slices.Equal(got, []string{"base.txt", "staged.txt", "untracked.txt"}) {
+	if got, _, err := localChanges(gitx.Repo{Dir: dir}, "HEAD", false, &stderr); err != nil || !slices.Equal(got, []string{"base.txt", "staged.txt", "untracked.txt"}) {
 		t.Errorf("against HEAD: %v, %v", got, err)
 	}
-	if got, err := localChanges(gitx.Repo{Dir: dir}, "", true, &stderr); err != nil || got != nil {
+	if got, _, err := localChanges(gitx.Repo{Dir: dir}, "", true, &stderr); err != nil || got != nil {
 		t.Errorf("--all: %v, %v", got, err)
 	}
 	git(t, dir, "update-ref", "-d", "refs/remotes/origin/main")
-	if _, err := localChanges(gitx.Repo{Dir: dir}, "", false, &stderr); err == nil || !strings.Contains(err.Error(), "--all") {
+	if _, _, err := localChanges(gitx.Repo{Dir: dir}, "", false, &stderr); err == nil || !strings.Contains(err.Error(), "--all") {
 		t.Errorf("without origin/main: %v", err)
 	}
 }

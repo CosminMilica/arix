@@ -34,7 +34,7 @@ runs:
         GOTOOLCHAIN: auto
         GOFLAGS: -mod=readonly
         CGO_ENABLED: "0"
-      run: |
+      run: | # zizmor: ignore[github-env] writes only its own bin dir, under runner.temp
         if [ "$HIT" != true ]; then
           go=$(command -v go || true)
           if [ -z "$go" ] && [ -n "${RUNNER_TOOL_CACHE:-}" ]; then

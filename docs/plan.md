@@ -44,4 +44,6 @@ agree, then the required check moves to arix and the old workflows are deleted i
   when the local Go or Node differs from CI and gives uv the job's Python; CI caches the pinned tools per
   set of versions and image layers in the registry. The README covers running locally and moving a
   repository to arix.
+- Security: a `security` job on every pipeline (gitleaks, trivy config, zizmor, gosec, bandit) fails at
+  `security.severity`, high by default, as do the image scans.
 - Limits: at most 256 jobs per stage matrix; four fixed stages, enough for ariguard's graph.

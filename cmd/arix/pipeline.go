@@ -53,9 +53,9 @@ func changedFiles(repo gitx.Repo, base string, stderr io.Writer) ([]string, erro
 
 // localChanges are the files that differ from base, the merge base with origin's default branch unless
 // given, in the working tree: committed, staged, unstaged and untracked. nil (every job) with all.
-func localChanges(repo gitx.Repo, base string, all bool, stderr io.Writer) ([]string, error) {
+func localChanges(repo gitx.Repo, base string, all bool, stderr io.Writer) ([]string, string, error) {
 	if all {
-		return nil, nil
+		return nil, "", nil
 	}
 	if base == "" {
 		def := "origin/main"
@@ -64,7 +64,7 @@ func localChanges(repo gitx.Repo, base string, all bool, stderr io.Writer) ([]st
 		}
 		mb, err := repo.Run("merge-base", "HEAD", def)
 		if err != nil {
-			return nil, fmt.Errorf("no merge base with %s to compare with: pass --base <sha> or --all", def)
+			return nil, "", fmt.Errorf("no merge base with %s to compare with: pass --base <sha> or --all", def)
 		}
 		base = strings.TrimSpace(mb)
 		fmt.Fprintf(stderr, "changes since %s, where this branch left %s\n", base[:min(len(base), 12)], def)
@@ -73,16 +73,16 @@ func localChanges(repo gitx.Repo, base string, all bool, stderr io.Writer) ([]st
 	for _, args := range [][]string{{"diff", "--name-only", base, "--"}, {"ls-files", "--others", "--exclude-standard"}} {
 		out, err := repo.Run(args...)
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		for _, f := range strings.Split(strings.TrimSpace(out), "\n") {
-			if f != "" && !slices.Contains(files, f) {
+			if f != "" && !strings.HasPrefix(f, ".arix") && !slices.Contains(files, f) {
 				files = append(files, f)
 			}
 		}
 	}
 	slices.Sort(files)
-	return files, nil
+	return files, base, nil
 }
 
 type planFlags struct {
@@ -104,15 +104,19 @@ func buildPlan(dir string, repo gitx.Repo, f planFlags, stderr io.Writer) (*conf
 		return nil, nil, err
 	}
 	var changed []string
+	base := f.base
 	if f.local {
-		changed, err = localChanges(repo, f.base, f.all, stderr)
+		changed, base, err = localChanges(repo, f.base, f.all, stderr)
 	} else {
 		changed, err = changedFiles(repo, f.base, stderr)
 	}
 	if err != nil {
 		return nil, nil, err
 	}
-	o := plan.Options{Publish: f.publish, Main: f.main}
+	if changed == nil {
+		base = ""
+	}
+	o := plan.Options{Publish: f.publish, Main: f.main, Base: base}
 	if sha, err := repo.Run("rev-parse", "HEAD"); err == nil {
 		o.SHA = strings.TrimSpace(sha)
 	}

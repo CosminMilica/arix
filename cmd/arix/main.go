@@ -43,6 +43,8 @@ const usage = `usage: arix [-C dir] <command>
   image publish <name>                    merge its platforms, trivy gate, SBOMs, cosign signature
   image tag <name>                        add the image's tags to the published digest
   chart publish <name>                    package, push and sign a chart at the release version
+  security scan <scanner>                 run one scanner of the security job; fails at security.severity
+  security summary <scanner>...           the table of the scanners' results
   commits check <range>                   every commit in range is a Conventional Commit
   commits title <title>                   a PR title is a Conventional Commit header
   commits next-version                    the next version from the commits since the last vX.Y.Z tag
@@ -113,6 +115,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return imageCmd(dir, repo, rest, stdout, stderr)
 	case "chart":
 		return chartCmd(dir, repo, rest, stdout, stderr)
+	case "security":
+		return securityCmd(dir, repo, rest, stdout, stderr)
 	case "help", "-h", "--help":
 		fmt.Fprint(stdout, usage)
 		return nil
