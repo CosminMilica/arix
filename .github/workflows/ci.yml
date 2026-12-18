@@ -31,10 +31,9 @@ jobs:
           unformatted="$(gofmt -l .)"
           if [ -n "$unformatted" ]; then echo "::error::gofmt: $unformatted"; exit 1; fi
       - run: go vet ./...
-      - name: Lint
-        run: |
-          go run ./cmd/arix tools install golangci-lint
-          golangci-lint run ./...
+      # Installed tools are on PATH from the next step.
+      - run: go run ./cmd/arix tools install golangci-lint
+      - run: golangci-lint run ./...
       - run: go test -race -count=1 ./...
       - run: go run "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}" ./...
 
@@ -52,9 +51,9 @@ jobs:
           persist-credentials: false
       - uses: ./
       - run: arix doctor
-      - name: Pinned tools install and run
+      - run: arix tools install gitleaks golangci-lint
+      - name: Pinned tools run
         run: |
-          arix tools install gitleaks golangci-lint
           gitleaks version
           golangci-lint version
 

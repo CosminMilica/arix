@@ -44,7 +44,8 @@ setup, and caches the binary per SHA.
 | `arix tools install <name>...` | installs tools pinned in `tools.lock`, checked against their sha256 |
 | `arix tools pin <name>...` | records the sha256 of each platform's download in `tools.lock` |
 
-`-C <dir>` runs any command in another directory.
+`-C <dir>` runs any command in another directory. In GitHub Actions, `arix tools install` puts the tools on
+PATH from the next step, so run them in a step of their own.
 
 ## arix.yaml
 

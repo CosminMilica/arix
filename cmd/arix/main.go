@@ -307,6 +307,9 @@ func toolsCmd(args []string, stdout io.Writer) error {
 		if err != nil {
 			return err
 		}
+		if gha.InActions() {
+			fmt.Fprintf(stdout, "On PATH from the next step; in this step run them from %s.\n", abs)
+		}
 		return gha.AddPath(abs)
 	case "pin":
 		fs := flag.NewFlagSet("tools pin", flag.ContinueOnError)

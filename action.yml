@@ -31,10 +31,15 @@ runs:
         CGO_ENABLED: "0"
       run: |
         if [ "$HIT" != true ]; then
-          command -v go > /dev/null || { echo "::error::arix is built from source and needs Go on the runner"; exit 1; }
+          go=$(command -v go || true)
+          if [ -z "$go" ] && [ -n "${RUNNER_TOOL_CACHE:-}" ]; then
+            # macOS runners keep Go in the tool cache, off PATH.
+            go=$(ls -d "$RUNNER_TOOL_CACHE"/go/*/*/bin/go 2>/dev/null | sort | tail -n 1 || true)
+          fi
+          [ -n "$go" ] || { echo "::error::arix is built from source and needs Go on the runner"; exit 1; }
           ldflags=""
           if [ -n "$REF" ]; then ldflags="-X main.version=$REF"; fi
-          (cd "$SRC" && go build -trimpath -ldflags "$ldflags" -o "$BIN/arix" ./cmd/arix)
+          (cd "$SRC" && "$go" build -trimpath -ldflags "$ldflags" -o "$BIN/arix" ./cmd/arix)
         fi
         echo "$BIN" >> "$GITHUB_PATH"
         version="$("$BIN/arix" version)"
